@@ -87,12 +87,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/crazywhalecc/static-php-cli.git",
-                "reference": "67c3a293f2df19a69d1ba4490853d02f3abc6531"
+                "reference": "78174dfb35b8e9ee4b80847604df8b282ee890db"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/crazywhalecc/static-php-cli/zipball/67c3a293f2df19a69d1ba4490853d02f3abc6531",
-                "reference": "67c3a293f2df19a69d1ba4490853d02f3abc6531",
+                "url": "https://api.github.com/repos/crazywhalecc/static-php-cli/zipball/78174dfb35b8e9ee4b80847604df8b282ee890db",
+                "reference": "78174dfb35b8e9ee4b80847604df8b282ee890db",
                 "shasum": ""
             },
             "require": {
@@ -152,8 +152,8 @@
                     "type": "other"
                 }
             ],
-            "time": "2026-11-09T15:58:49+00:00",
-            "published-time": "2026-11-09T15:58:55+00:00"
+            "time": "2026-12-01T11:40:30+00:00",
+            "published-time": "2026-12-01T11:40:49+00:00"
         },
         {
             "name": "doctrine/inflector",
