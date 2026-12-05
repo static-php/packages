@@ -184,7 +184,7 @@ def verify_expected_profile(record, expected, root=None):
     return actual
 
 
-def cache_export_coverage(record, seed, root=None, stream=None):
+def _cache_coverage(record, seed, root, stream, rebuild_packages=()):
     if record.get('build_context', {}).get('coverage') == 'incomplete':
         raise RuntimeError('An incomplete PHP build checkpoint cannot be exported as a complete consumer cache')
     stream = stream or '.'.join(record.get('php_version', '').split('.')[:2])
@@ -194,6 +194,11 @@ def cache_export_coverage(record, seed, root=None, stream=None):
         raise RuntimeError('Recorded PHP payload belongs to a different profile stream')
     expected = expected_profile(root, stream) if root is not None else {
         key: coverage(record)[key] for key in ['sapis', 'shared', 'extensions']}
+    if rebuild_packages:
+        # A seed can predate explicitly selected additions to the shared extension list.
+        recorded_shared = set(names(record['configuration'].get('shared-extensions')))
+        pending = set(rebuild_packages) - recorded_shared
+        expected['shared'] = [name for name in expected['shared'] if name not in pending]
     actual = verify_expected_profile(record, expected, root)
     if (record.get('build_context', {}).get('kind') == 'partial-consumer-build'
             and (seed.get('state') != 'verified' or seed.get('coverage', {}).get('full') is not True)):
@@ -201,3 +206,17 @@ def cache_export_coverage(record, seed, root=None, stream=None):
     profile = {key: sorted(expected[key]) for key in ['sapis', 'shared', 'extensions']}
     return dict(actual, schema=1, full=True,
                 profile_fingerprint=hashlib.sha256(json.dumps(profile, sort_keys=True, separators=(',', ':')).encode()).hexdigest())
+
+
+def cache_export_coverage(record, seed, root=None, stream=None):
+    return _cache_coverage(record, seed, root, stream)
+
+
+def cache_restore_coverage(record, archived, root, stream, rebuild_packages):
+    if archived.get('full') is not True:
+        raise RuntimeError('Cached PHP payload has no verified complete profile')
+    seed = {'state': 'verified', 'coverage': archived}
+    result = _cache_coverage(record, seed, root, stream, rebuild_packages)
+    if result['profile_fingerprint'] != archived.get('profile_fingerprint'):
+        raise RuntimeError('Cached PHP payload profile differs from its export receipt')
+    return result

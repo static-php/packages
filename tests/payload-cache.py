@@ -338,6 +338,39 @@ class PayloadCache(unittest.TestCase):
         self.assertTrue(retry['cache_exact'])
         self.assertEqual(retry['rebuild_packages'], ['imagick'])
 
+    def test_profile_additions_can_restore_a_seed_only_when_all_are_selected_to_build(self):
+        old = self.root / 'old'
+        self.fixture(old, 1, php=True)
+        state = self.state()
+        archive = self.root / 'cache.tar.zst'
+        export_args = argparse.Namespace(root=self.root, payload=old, compatibility=self.compiler, key=state['key'],
+                                         seed_key=state['seed-key'], source_run_id='1234', output=archive)
+        cache.export(export_args)
+        template = self.root / 'config/templates/craft.yml.twig'
+        template.write_text(template.read_text().replace("'imagick'", "'imagick,phpser,pqcrypto'"))
+        sdk = self.root / 'sdk'
+        self.fixture(sdk, 2)
+        args = argparse.Namespace(root=self.root, stream='8.6', sdk=sdk, payload=self.root / 'restored',
+                                  compatibility=self.compiler, key=state['key'], seed_key=state['seed-key'],
+                                  archive=archive, compile_packages='')
+        for selection in ['', 'phpser']:
+            with self.subTest(selection=selection):
+                args.compile_packages = selection
+                with self.assertRaisesRegex(RuntimeError, 'missing=.*pqcrypto'):
+                    cache.restore(args)
+                self.assertFalse(args.payload.exists())
+
+        args.compile_packages = 'ext-phpser,pqcrypto'
+        cache.restore(args)
+        receipt = cache.read(args.payload / 'consumer-cache-seed.json')
+        self.assertEqual(receipt['rebuild_packages'], ['phpser', 'pqcrypto'])
+        self.assertEqual(receipt['coverage']['shared'], ['imagick'])
+        self.assertEqual(cache.identity(args.payload / 'bin/php'), cache.identity(old / 'bin/php'))
+        self.assertEqual(cache.identity(args.payload / 'modules/imagick-zts-86.so'),
+                         cache.identity(old / 'modules/imagick-zts-86.so'))
+        with self.assertRaisesRegex(RuntimeError, 'missing=.*phpser.*pqcrypto'):
+            cache.export(export_args)
+
 
     def test_abi_rebuild_reuses_core_only_when_all_changed_library_consumers_are_selected(self):
         old = self.root / 'old'

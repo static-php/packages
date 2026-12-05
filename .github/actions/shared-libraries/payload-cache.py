@@ -302,7 +302,8 @@ def restore_payload(args):
     if args.payload.exists():
         raise RuntimeError('Restore PHP payload only into a new format-independent directory')
     packages = {name.strip().removeprefix('ext-') for name in args.compile_packages.split(',') if name.strip()}
-    shared = profile_helper().expected_profile(args.root, args.stream)['shared']
+    profiles = profile_helper()
+    shared = profiles.expected_profile(args.root, args.stream)['shared']
     packages = {next((item for item in shared if item.replace('_', '-') == name.replace('_', '-')), name) for name in packages}
     requested_packages = set(packages)
     args.payload.parent.mkdir(parents=True, exist_ok=True)
@@ -323,10 +324,8 @@ def restore_payload(args):
         allowed_abi = {name.strip() for name in getattr(args, 'abi_rebuild_libraries', '').split(',') if name.strip()}
         if incompatible - allowed_abi:
             raise RuntimeError('Cached PHP payload is incompatible with the current SDK ABI')
-        if manifest.get('coverage', {}).get('full') is not True:
-            raise RuntimeError('Cached PHP payload has no verified complete profile')
-        coverage = profile_helper().cache_export_coverage(manifest['build_payload'],
-                    {'state': 'verified', 'coverage': manifest['coverage']}, args.root, args.stream)
+        coverage = profiles.cache_restore_coverage(manifest['build_payload'], manifest.get('coverage', {}),
+                                                   args.root, args.stream, requested_packages)
         write(staged / 'build-payload.json', manifest['build_payload'])
         cache_exact = manifest.get('key') == args.key
         allowed_packages = set(packages)
