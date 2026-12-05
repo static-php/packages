@@ -87,12 +87,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/crazywhalecc/static-php-cli.git",
-                "reference": "789593659f6d29e789cbe8900af2f349921aa490"
+                "reference": "9067a0b8f841c199e1ad44c929ad3e1cd6e4eb72"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/crazywhalecc/static-php-cli/zipball/789593659f6d29e789cbe8900af2f349921aa490",
-                "reference": "789593659f6d29e789cbe8900af2f349921aa490",
+                "url": "https://api.github.com/repos/crazywhalecc/static-php-cli/zipball/9067a0b8f841c199e1ad44c929ad3e1cd6e4eb72",
+                "reference": "9067a0b8f841c199e1ad44c929ad3e1cd6e4eb72",
                 "shasum": ""
             },
             "require": {
@@ -152,7 +152,7 @@
                     "type": "other"
                 }
             ],
-            "time": "2026-12-05T03:31:14+00:00",
+            "time": "2026-12-05T04:34:25+00:00",
             "published-time": "2026-12-05T03:38:04+00:00"
         },
         {

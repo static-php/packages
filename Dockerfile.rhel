@@ -130,6 +130,8 @@ RUN ln -sf gcc /opt/gcc/bin/cc && \
     ! readelf -ld /tmp/cxx-check | grep -qE 'linuxbrew|/opt/gcc' && \
     rm -f /tmp/cc-check* /tmp/cxx-check*
 
+RUN dnf -y install rust cargo rustfmt clang clang-libs && dnf clean all
+
 # Pre-install SPC's go-xcaddy package so workflows don't redownload it.
 ENV PKG_ROOT_PATH=/opt/spc-pkgroot
 COPY composer.json composer.lock /tmp/spc-bootstrap/
@@ -140,7 +142,7 @@ RUN --mount=type=secret,id=github_token \
     mkdir -p src && \
     composer install --no-interaction --prefer-dist --no-progress --no-scripts && \
     php vendor/bin/spc install-pkg go-xcaddy && \
-    SPC_TOOLCHAIN='StaticPHP\Toolchain\GccNativeToolchain' SPC_LIBC=glibc php vendor/bin/spc doctor --auto-fix --debug && \
+    SPC_TOOLCHAIN='StaticPHP\Toolchain\GccNativeToolchain' SPC_LIBC=glibc php vendor/bin/spc doctor --with-rust --auto-fix --debug && \
     cp /tmp/spc-bootstrap/downloads/.cache.json "$PKG_ROOT_PATH/.cache.json" && \
     rm -rf /tmp/spc-bootstrap /root/.composer /root/.cache && \
     chown -R ${UID}:${GID} "$PKG_ROOT_PATH"

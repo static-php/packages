@@ -264,10 +264,7 @@ SH;
 
     public function getLicense(): string
     {
-        if ($this->name === 'xdebug') {
-            return 'Xdebug-1.03';
-        }
-        return 'PHP-3.01';
+        return ExtMeta::get($this->name)['artifact']['metadata']['license'] ?? 'PHP-3.01';
     }
 
     public function getDescription(): string
