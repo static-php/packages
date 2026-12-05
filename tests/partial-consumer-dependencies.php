@@ -78,15 +78,28 @@ try {
     }
     $core['lib/libphp.so'] = ['symlink' => 'libphp-zts-86.so'];
     $receipt = ['schema' => 1, 'state' => 'verified', 'php_stream' => '8.6', 'key' => str_repeat('a', 64), 'seed_key' => str_repeat('b', 64),
-        'rebuild_packages' => ['memcached', 'pdo_mysql'], 'cached_metadata_path' => 'provenance/cached-consumer/build-payload.json',
+        'rebuild_packages' => ['memcached', 'pdo_mysql', 'phpser', 'pqcrypto'], 'cached_metadata_path' => 'provenance/cached-consumer/build-payload.json',
         'cached_metadata_sha256' => hash_file('sha256', $metadataPath), 'core_files' => $core];
     file_put_contents(BUILD_ROOT_PATH . '/consumer-cache-seed.json', json_encode($receipt));
     $snapshot = ConsumerSnapshot::capture(BUILD_ROOT_PATH, $metadata, $receipt['rebuild_packages']);
     $snapshot->activate($receipt);
+    $caught = false;
+    try {
+        ConsumerSnapshot::active(BUILD_ROOT_PATH);
+    } catch (RuntimeException $error) {
+        $caught = str_contains($error->getMessage(), 'limited to separately built extensions');
+    }
+    check($caught, 'A selected extension absent from both configurations was accepted');
+    $snapshot->close();
+    $snapshot = ConsumerSnapshot::capture(BUILD_ROOT_PATH, $metadata, $receipt['rebuild_packages']);
+    $availableShared = ['memcached', 'pdo_mysql', 'phpser', 'pqcrypto'];
+    $snapshot->activate($receipt, $availableShared);
+    $active = ConsumerSnapshot::active(BUILD_ROOT_PATH);
+    check($active !== null && $active->isSelected('phpser') && $active->isSelected('pqcrypto'), 'Compiler hook lost newly selected shared extensions');
     command(['rm', '-rf', BUILD_MODULES_PATH]);
     $built = [];
     $extensions = [];
-    foreach ($names as $name) {
+    foreach (array_merge($names, ['phpser', 'pqcrypto']) as $name) {
         $extension = new PhpExtensionPackage($name, extension_config: ['display-name' => $name]);
         $extension->setBuildShared();
         if ($name === 'mysqlnd') {
@@ -102,7 +115,7 @@ try {
         $extension->buildShared();
     }
     sort($built);
-    check($built === ['memcached', 'pdo_mysql'], 'Resolved dependency providers were rebuilt instead of reusing verified outputs');
+    check($built === $receipt['rebuild_packages'], 'Resolved dependency providers were rebuilt instead of reusing verified outputs');
     foreach (['igbinary', 'msgpack', 'yac', 'mysqlnd'] as $name) {
         check(is_file(BUILD_MODULES_PATH . '/' . $name . '.so') && $extensions[$name]->isBuildShared(), 'A reused dependency lost shared resolution semantics: ' . $name);
     }
@@ -134,7 +147,7 @@ try {
     check(ConsumerSnapshot::active(BUILD_ROOT_PATH) !== null, 'Exact SPC temporary script substitutions invalidated selected source hooks');
     $caught = false;
     try {
-        BuildPayload::verifiedCoreSeed(BUILD_ROOT_PATH, $receipt['rebuild_packages'], '8.6.0RC4');
+        BuildPayload::verifiedCoreSeed(BUILD_ROOT_PATH, $receipt['rebuild_packages'], '8.6.0RC4', $availableShared);
     } catch (RuntimeException $error) {
         $caught = str_contains($error->getMessage(), 'Cached core input changed');
     }

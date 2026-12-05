@@ -115,7 +115,7 @@ final class ConsumerSnapshot
         }
     }
 
-    public function activate(array $receipt): void
+    public function activate(array $receipt, array $availableShared = []): void
     {
         $seed = $this->root . '/consumer-cache-seed.json';
         $metadata = $receipt['cached_metadata_path'] ?? '';
@@ -124,7 +124,7 @@ final class ConsumerSnapshot
             throw new RuntimeException('Consumer preservation has no verified core seed');
         }
         $manifest = ['schema' => 1, 'root' => $this->root, 'files' => $this->files,
-            'packages' => $this->packages, 'seed_sha256' => hash_file('sha256', $seed),
+            'packages' => $this->packages, 'available_shared' => $availableShared, 'seed_sha256' => hash_file('sha256', $seed),
             'cached_metadata_path' => $metadata, 'cached_metadata_sha256' => $receipt['cached_metadata_sha256']];
         $file = $this->directory . '/manifest.json';
         file_put_contents($file, json_encode($manifest, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
@@ -149,11 +149,12 @@ final class ConsumerSnapshot
         }
         $manifest = json_decode((string) file_get_contents($directory . '/manifest.json'), true, 512, JSON_THROW_ON_ERROR);
         $cached = $manifest['cached_metadata_path'] ?? '';
+        $availableShared = $manifest['available_shared'] ?? [];
         self::safe($cached);
         if (($manifest['schema'] ?? null) !== 1 || ($manifest['root'] ?? null) !== $root
             || hash_file('sha256', $root . '/consumer-cache-seed.json') !== ($manifest['seed_sha256'] ?? null)
             || hash_file('sha256', $root . '/' . $cached) !== ($manifest['cached_metadata_sha256'] ?? null)
-            || !is_array($manifest['files'] ?? null) || !is_array($manifest['packages'] ?? null)) {
+            || !is_array($manifest['files'] ?? null) || !is_array($manifest['packages'] ?? null) || !is_array($availableShared)) {
             throw new RuntimeException('Active consumer preservation no longer matches the verified core');
         }
         $metadata = json_decode((string) file_get_contents($root . '/' . $cached), true, 512, JSON_THROW_ON_ERROR);
@@ -171,7 +172,7 @@ final class ConsumerSnapshot
                 $temporaryScripts[$relative] = $directory . '/' . $relative;
             }
         }
-        BuildPayload::verifiedCoreSeed($root, $manifest['packages'], $metadata['source_version'] ?? $metadata['php_version'], [], $temporaryScripts);
+        BuildPayload::verifiedCoreSeed($root, $manifest['packages'], $metadata['source_version'] ?? $metadata['php_version'], $availableShared, $temporaryScripts);
         $snapshot->files = $manifest['files'];
         return $snapshot;
     }

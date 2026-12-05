@@ -110,7 +110,7 @@ class RunSPC
         try {
             $snapshot = $coreSeed === null ? null : ConsumerSnapshot::capture(BASE_PATH . '/buildroot', $coreSeed['metadata'], $packages, BUILD_ROOT_PATH);
             try {
-                $snapshot?->activate($coreSeed['receipt']);
+                $snapshot?->activate($coreSeed['receipt'], self::list($requestedConfiguration['shared-extensions'] ?? []));
             } catch (\Throwable $error) {
                 $snapshot?->close();
                 throw $error;
