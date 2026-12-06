@@ -37,6 +37,38 @@ class PackageContent(unittest.TestCase):
         path.write_bytes(result)
 
     @unittest.skipUnless(shutil.which('dpkg-deb'), 'native DEB tools unavailable')
+    def test_library_owner_already_published_at_candidate_revision(self):
+        retain = runpy.run_path(str(ROOT / 'bin/retain-published-consumers'))['retain_published']
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            dist = root / 'dist'
+            dist.mkdir()
+            tree = root / 'tree'
+            (tree / 'DEBIAN').mkdir(parents=True)
+            (tree / 'DEBIAN/control').write_text('Package: php-zts-lib-postgresql\nVersion: 18.7-4\nArchitecture: arm64\n'
+                'Maintainer: test <test@example.com>\nDescription: fixture\n')
+            metadata = tree / 'usr/share/php-zts/libraries/postgresql.json'
+            metadata.parent.mkdir(parents=True)
+            data = {'schema': 1, 'version': '18.7', 'source_hash': 'source', 'elf': {}}
+            metadata.write_text(json.dumps(data))
+            old, new = root / 'published.deb', dist / 'rebuilt.deb'
+            def build(path):
+                subprocess.run(['dpkg-deb', '--build', str(tree), str(path)], check=True, capture_output=True)
+            build(old)
+            snapshot = root / 'snapshot.json'
+            snapshot.write_text(json.dumps({'type': 'deb', 'inventory': [{'name': 'php-zts-lib-postgresql',
+                'version': '18.7-4', 'architecture': 'arm64', 'path': old.name,
+                'sha256': hashlib.sha256(old.read_bytes()).hexdigest()}]}))
+            metadata.write_text(json.dumps(data, indent=2))
+            build(new)
+            retain('deb', dist, snapshot, root)
+            self.assertEqual(old.read_bytes(), new.read_bytes())
+            metadata.write_text(json.dumps(dict(data, source_hash='changed')))
+            build(new)
+            with self.assertRaisesRegex(RuntimeError, 'library payload differs'):
+                retain('deb', dist, snapshot, root)
+
+    @unittest.skipUnless(shutil.which('dpkg-deb'), 'native DEB tools unavailable')
     def test_same_revision_rebuild_keeps_verified_published_deb(self):
         retain = runpy.run_path(str(ROOT / 'bin/retain-published-consumers'))['retain_published']
         with tempfile.TemporaryDirectory() as temporary:

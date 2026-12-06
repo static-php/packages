@@ -33,12 +33,13 @@ def published_file(record, kind, root):
     return source
 
 
-def retain_published(kind, directory, manifest):
+def retain_published(kind, directory, manifest, library_cache=None):
     baseline = json.loads(manifest.read_text())
     if baseline.get('type', kind) != kind:
         raise RuntimeError('Frozen baseline has the wrong package format')
     records = {}
-    for record in [*baseline.get('published_packages', []), *baseline['packages']]:
+    inventory = baseline['inventory'] if library_cache is not None else [*baseline.get('published_packages', []), *baseline['packages']]
+    for record in inventory:
         version = record['version']
         if kind == 'rpm':
             version = str(record.get('epoch', '0')) + ':' + version
@@ -48,7 +49,7 @@ def retain_published(kind, directory, manifest):
     for path in sorted(directory.glob('*.' + kind)):
         name, version, arch = planner['archive_identity'](path, kind)
         base = name.removesuffix('-debuginfo')
-        if base.startswith('php-zts-lib-') or base == 'php-zts-runtime-layout':
+        if base.startswith('php-zts-lib-') != (library_cache is not None) or base == 'php-zts-runtime-layout':
             continue
         groups.setdefault((base, version, arch), []).append((name, path))
 
@@ -59,7 +60,7 @@ def retain_published(kind, directory, manifest):
             record = records.get((name, version, arch))
             if record is None:
                 continue
-            source = published_file(record, kind, manifest.parent)
+            source = published_file(record, kind, library_cache or manifest.parent)
             originals[name] = source
             if planner['file_sha256'](source) != planner['file_sha256'](path):
                 changed = True
@@ -78,6 +79,11 @@ def retain_published(kind, directory, manifest):
             verify(path, kind)
         for name, path in candidates:
             if name in originals:
+                if library_cache is not None:
+                    metadata = planner['METADATA'] + '/' + base.removeprefix('php-zts-lib-') + '.json'
+                    old, new = (planner['archive_runtime_json'](file, kind, metadata) for file in (originals[name], path))
+                    if not old or not new or any(old.get(key) != new.get(key) for key in ('version', 'source_hash', 'elf', 'file_hashes')):
+                        raise RuntimeError('Same-revision library payload differs from the published library: ' + name)
                 shutil.copyfile(originals[name], path)
                 print(f'Skipped rebuilt {name} {version} ({arch}); keeping the published {base} revision.', flush=True)
             elif base in originals:
@@ -89,5 +95,10 @@ if __name__ == '__main__':
     parser.add_argument('kind', choices=('apk', 'rpm', 'deb'))
     parser.add_argument('directory', type=Path)
     parser.add_argument('baseline', type=Path)
+    parser.add_argument('--libraries', action='store_true', help='Retain matching library revisions from the native inventory')
     args = parser.parse_args()
-    retain_published(args.kind, args.directory, args.baseline)
+    if args.libraries:
+        with tempfile.TemporaryDirectory() as cache:
+            retain_published(args.kind, args.directory, args.baseline, Path(cache))
+    else:
+        retain_published(args.kind, args.directory, args.baseline)
