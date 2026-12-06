@@ -437,14 +437,20 @@ def scope_abi_consumers(plan, snapshot, stream, requested=()):
                     if not name.startswith('php-zts-lib-') and name != 'php-zts-runtime-layout'}
     previous = next((baseline['stream_libraries'][stream] for baseline in plan.get('baseline_states', [])
                      if stream in baseline.get('stream_libraries', {})), None)
-    native = planner['abi_consumers']({'libraries': {name: {'elf': {}} for name in libraries},
+    if plan['type'] == 'rpm' and previous is None:
+        previous = next((baseline['libraries'] for baseline in plan.get('baseline_states', []) if 'libraries' in baseline), None)
+    metadata = {'architecture': normalize(snapshot['architecture']), 'consumer_native_metadata': {stream: latest},
+        'libraries': {name: {'elf': {}} for name in libraries},
         'stream_libraries': {stream: previous} if previous is not None else {},
         'consumers': {stream: list(dependencies)}, 'consumer_dependencies': {stream: dependencies},
-        'consumer_inventory_complete': True}, set(plan.get('abi_rebuild_roots', libraries)),
+        'consumer_inventory_complete': True}
+    native = planner['abi_consumers'](metadata, set(plan.get('abi_rebuild_roots', libraries)),
         {'libraries': plan.get('expected_libraries', {})} if previous is not None else None)[stream]
     if native['full']:
         raise RuntimeError('Cannot map native ABI consumers for PHP ' + stream)
-    pairs = {name: component for name, component in zip(consumers, components) if name in latest}
+    # Retain a baseline selection only where native SONAME evidence is unavailable.
+    pairs = {name: component for name, component in zip(consumers, components) if name in latest
+             and (previous is None or not planner['required_soname_capabilities'](metadata, stream, name))}
     pairs.update(zip(native['consumers'], native['packages']))
     before = json.dumps([abi, plan['php_requests'][stream], plan.get('expected_consumers', {}).get(stream),
                          plan.get('published_consumers', {}).get(stream), plan.get('abi_core_rebuild_streams', [])], sort_keys=True)

@@ -294,10 +294,11 @@ class Pipeline(unittest.TestCase):
                 'expected_libraries': {'first': library('libfirst.so.2'), 'second': library('libsecond.so.2')},
                 'baseline_states': [{'stream_libraries': {'8.3': {
                     'first': library('libfirst.so.1'), 'second': library('libsecond.so.2')}}}],
-                'php_requests': {'8.3': {'packages': ['cli']}},
-                'abi_consumer_requests': {'8.3': {'consumers': ['php-zts-cli'], 'packages': ['cli']}}}
+                'php_requests': {'8.3': {'packages': ['cli', 'swoole']}},
+                'abi_consumer_requests': {'8.3': {'consumers': ['php-zts-cli', 'php-zts-swoole'], 'packages': ['cli', 'swoole']}}}
         snapshot = {'type': 'apk', 'php_stream': '8.3', 'architecture': 'x86_64', 'inventory': [
-            {'name': 'php-zts-cli', 'version': '8.3.36-r1', 'requires': ['php-zts-lib-first']},
+            {'name': 'php-zts-cli', 'version': '8.3.36-r1', 'requires': ['php-zts-lib-first', 'php-zts-soname-x86-5f64-libfirst.so.1']},
+            {'name': 'php-zts-swoole', 'version': '1.0-r1', 'requires': ['php-zts-lib-first', 'php-zts-soname-libsecond.so.2']},
             {'name': 'php-zts-curl', 'version': '8.3.36-r1', 'requires': ['php-zts-lib-second']}]}
         glibc.scope_abi_consumers(plan, snapshot, '8.3')
         self.assertEqual(plan['php_requests']['8.3']['packages'], ['cli'])
