@@ -412,11 +412,17 @@ class PayloadCache(unittest.TestCase):
         self.assertEqual(receipt['abi_rebuild_libraries'], ['fixture'])
         self.assertIn('modules/imagick-zts-86.so', cache.read(args.payload / receipt['cached_metadata_path'])['files'])
         self.assertEqual(cache.abi(cache.read(args.payload / 'shared-libraries.json'))['fixture'], {'sonames': ['libfixture.so.2']})
+        template = self.root / 'config/templates/craft.yml.twig'
+        original = template.read_text()
+        template.write_text(original.replace("'imagick'", "'imagick,phpser'"))
         args.payload = self.root / 'derived-abi'
         args.compile_packages = ''
         args.allow_all_components = True
         cache.restore(args)
-        self.assertEqual(cache.read(args.payload / 'consumer-cache-seed.json')['rebuild_packages'], ['imagick'])
+        self.assertEqual(cache.read(args.payload / 'consumer-cache-seed.json')['rebuild_packages'], ['imagick', 'phpser'])
+        proof = cache.read(args.payload / 'provenance/cached-consumer/abi-reuse-proof.json')
+        self.assertEqual(proof['rebuild_packages'], ['imagick'])
+        template.write_text(original)
 
         source.write_text('extern int exported_function(void); int main(void) { return exported_function() == 1 ? 0 : 1; }\n')
         subprocess.run(['gcc', '-g', str(source), '-L' + str(old / 'lib'), '-l:libfixture.so.1',

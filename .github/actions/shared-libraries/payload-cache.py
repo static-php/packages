@@ -349,8 +349,8 @@ def restore_payload(args):
                     if component is None or not getattr(args, 'allow_all_components', False) and component not in allowed_packages:
                         raise RuntimeError('Cached PHP consumer requires an ABI rebuild outside the selected packages: ' + name)
                     packages.add(component)
-            removed_raw = {name for name in manifest['build_payload']['files']
-                           if component_file(name, manifest['build_payload']) in packages}
+            removed_raw = {name: component for name in manifest['build_payload']['files']
+                           if (component := component_file(name, manifest['build_payload'])) in packages}
             retained_roots = set()
             for name, dependencies in bindings.items():
                 if name in removed_raw:
@@ -362,7 +362,7 @@ def restore_payload(args):
             for name in removed_raw:
                 removed_files.update(entry['path'] for entry in manifest['build_payload'].get('prepared', {}).get(name, {}).values())
             proof = {'schema': 1, 'cached_metadata_path': 'provenance/cached-consumer/build-payload.json',
-                     'incompatible_libraries': sorted(incompatible), 'rebuild_packages': sorted(packages),
+                     'incompatible_libraries': sorted(incompatible), 'rebuild_packages': sorted(set(removed_raw.values())),
                      'retained_library_abi': {name: {'sonames': sorted(set(manifest['library_abi'][name]['sonames']))}
                                               for name in sorted(retained_roots)},
                      'removed_files': sorted(removed_files), 'library_dependencies': graph,
