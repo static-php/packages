@@ -283,14 +283,25 @@ try {
     $inventoryPath = $root . '/published-inventory.json';
     $planPath = $root . '/selected-library.json';
     file_put_contents($inventoryPath, json_encode(['schema' => 1, 'type' => $type, 'php_stream' => '8.4', 'architecture' => $architecture,
-        'inventory' => [['name' => $base->getName(), 'version' => $newFloor, 'architecture' => $architecture, 'provides' => $publishedProvides]]], JSON_THROW_ON_ERROR));
+        'inventory' => [['name' => $base->getName(), 'version' => $newFloor, 'architecture' => $architecture, 'provides' => $publishedProvides],
+            ['name' => 'php-zts-lib-fixture-consumer', 'version' => $type === 'apk' ? '1.2.3-r2' : '1.2.3-2',
+                'architecture' => $architecture, 'requires' => [str_replace('.so.1', '.so.0', $legacySoname)]]]], JSON_THROW_ON_ERROR));
     file_put_contents($planPath, json_encode(['libraries' => ['fixture-consumer']], JSON_THROW_ON_ERROR));
     putenv('SPP_NATIVE_INVENTORY=' . $inventoryPath);
     putenv('SPP_SHARED_LIBRARY_PLAN=' . $planPath);
+    $consumerName = 'php-zts-lib-fixture-consumer';
     $beforePartial = glob(DIST_PATH . '/' . $type . '/*.' . $type);
     ob_start();
     try {
-        CreatePackages::run(null, '3', true, false, true, ['fixture-consumer'], BUILD_ROOT_PATH);
+        CreatePackages::run(null, null, true, false, true, ['fixture-consumer'], BUILD_ROOT_PATH);
+
+        $inventory = json_decode(file_get_contents($inventoryPath), true, flags: JSON_THROW_ON_ERROR);
+        $inventory['inventory'][] = ['name' => $consumerName, 'version' => $type === 'apk' ? '1.2.3-r3' : '1.2.3-3',
+            'architecture' => $architecture, 'requires' => [$legacySoname]];
+        file_put_contents($inventoryPath, json_encode($inventory, JSON_THROW_ON_ERROR));
+        (new ReflectionProperty(CreatePackages::class, 'resolvedIterations'))->setValue(null, []);
+        check(CreatePackages::resolveIteration($consumerName, '1.2.3', $architecture, $type) === '3',
+            'An already compatible published revision must stay stable on retry');
     } finally {
         ob_end_clean();
         putenv('SPP_NATIVE_INVENTORY');
@@ -299,6 +310,8 @@ try {
     $partial = array_values(array_diff(glob(DIST_PATH . '/' . $type . '/*.' . $type), $beforePartial));
     $newConsumer = current(array_filter($partial, static fn ($file) => !str_contains(basename($file), '-debuginfo')
         && (str_contains(basename($file), 'fixture-consumer-') || str_contains(basename($file), 'fixture-consumer_'))));
+    check($newConsumer && str_contains(basename($newConsumer), $type === 'apk' ? '1.2.3-r3' : '1.2.3-3'),
+        'Library requiring a retired SONAME must advance exactly one revision');
     $partialHeader = packageHeader($newConsumer, $type);
     check(str_contains($partialHeader, $legacySoname) && !str_contains($partialHeader, $soname), 'Partial update requires an unpublished SONAME spelling');
     check(hash_file('sha256', $legacyArchive) === $legacyHash, 'Partial update rewrote the retained provider');

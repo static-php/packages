@@ -454,10 +454,11 @@ final class SharedLibraries
         return 'php-zts-soname-' . $encode($soname);
     }
 
-    public function providesForLibrary(string $id): array
+    public function providesForLibrary(?string $id = null): array
     {
         $provides = [];
-        foreach ($this->librarySonames($id) as $soname) {
+        $sonames = $id === null ? array_keys($this->sonameOwners) : $this->librarySonames($id);
+        foreach ($sonames as $soname) {
             $capability = $this->sonameCapability($soname);
             $provides[] = $capability;
             $provides[] = $this->legacySonameCapability($soname, defined('SPP_TYPE') ? SPP_TYPE : 'rpm');

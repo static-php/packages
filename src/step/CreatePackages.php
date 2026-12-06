@@ -316,6 +316,12 @@ class CreatePackages
             && ($type === 'rpm' || !isset($baseline['php_stream']) || str_replace('.', '', $baseline['php_stream']) === self::getForgejoOwner());
     }
 
+    private static function matchingRevision(string $published, string $version, string $type): ?int
+    {
+        $pattern = '/^' . preg_quote($version, '/') . ($type === 'apk' ? '-r' : '-') . '(\d+)(?:[.][A-Za-z0-9.+_~]+)?$/D';
+        return preg_match($pattern, $published, $release) ? (int) $release[1] : null;
+    }
+
     private static function migrationRevisionFloor(string $name, string $version, string $architecture, string $type): int
     {
         if (str_starts_with($name, 'php-zts-lib-') || str_starts_with($name, 'php-zts-runtime-layout')) {
@@ -336,10 +342,7 @@ class CreatePackages
                 if ($type === 'apk') {
                     $cutoff = self::validApkPackageVersion($cutoff);
                 }
-                $pattern = '/^' . preg_quote($version, '/') . ($type === 'apk' ? '-r' : '-') . '(\d+)(?:[.][A-Za-z0-9.+_~]+)?$/D';
-                if (preg_match($pattern, $cutoff, $release)) {
-                    $minimum = max($minimum, (int) $release[1]);
-                }
+                $minimum = max($minimum, self::matchingRevision($cutoff, $version, $type) ?? 0);
             }
         }
         return $minimum;
@@ -348,7 +351,8 @@ class CreatePackages
     private static function migrationNextIteration(string $name, string $version, string $architecture, string $type): int
     {
         if (getenv('SPP_NATIVE_INVENTORY')) {
-            return max($type === 'apk' ? 0 : 1, self::publishedIteration($name, $version, $architecture, $type));
+            $provides = str_starts_with($name, 'php-zts-lib-') ? self::$sharedLibraries?->providesForLibrary() : null;
+            return max($type === 'apk' ? 0 : 1, self::publishedIteration($name, $version, $architecture, $type, $provides));
         }
         $version = $type === 'apk' ? self::validApkPackageVersion($version) : $version;
         $normalizeArch = static fn (string $arch): string => match ($arch) {'amd64' => 'x86_64', 'arm64' => 'aarch64', default => $arch};
@@ -360,26 +364,21 @@ class CreatePackages
                     continue;
                 }
                 $published = preg_replace('/^\d+:/', '', $baseline['runtime_layout']['package_version'] ?? '');
-                $pattern = '/^' . preg_quote($version, '/') . ($type === 'apk' ? '-r' : '-') . '(\d+)(?:[.][A-Za-z0-9.+_~]+)?$/D';
-                if (preg_match($pattern, $published, $release)) {
-                    $revision = max($revision, (int) $release[1]);
-                }
+                $revision = max($revision, self::matchingRevision($published, $version, $type) ?? 0);
             }
             return $revision;
         }
         if (str_starts_with($name, 'php-zts-lib-') && $type === 'rpm') {
-            $minimum = $type === 'apk' ? 0 : 1;
             $planPath = getenv('SPP_SHARED_LIBRARY_PLAN');
             if (!$planPath) {
-                return $minimum;
+                return 1;
             }
             $plan = self::migrationBaseline($planPath);
             if (($plan['schema'] ?? null) !== 1 || ($plan['type'] ?? null) !== $type) {
                 throw new RuntimeException('Invalid shared-library package plan');
             }
             $published = preg_replace('/^\d+:/', '', $plan['published_versions'][substr($name, strlen('php-zts-lib-'))] ?? '');
-            $pattern = '/^' . preg_quote($version, '/') . ($type === 'apk' ? '-r' : '-') . '(\d+)(?:[.][A-Za-z0-9.+_~]+)?$/D';
-            return preg_match($pattern, $published, $release) ? max($minimum, (int) $release[1]) : $minimum;
+            return max(1, self::matchingRevision($published, $version, $type) ?? 0);
         }
         $paths = json_decode(getenv('SPP_BASELINE_MANIFESTS') ?: '[]', true, 512, JSON_THROW_ON_ERROR);
         $minimum = $type === 'apk' ? 0 : 1;
@@ -409,10 +408,7 @@ class CreatePackages
                 if ($type === 'apk') {
                     $published = self::validApkPackageVersion($published);
                 }
-                $pattern = '/^' . preg_quote($version, '/') . ($type === 'apk' ? '-r' : '-') . '(\d+)(?:[.][A-Za-z0-9.+_~]+)?$/D';
-                if (preg_match($pattern, $published, $release)) {
-                    $minimum = max($minimum, (int) $release[1]);
-                }
+                $minimum = max($minimum, self::matchingRevision($published, $version, $type) ?? 0);
             }
         }
         return $minimum;
@@ -2504,11 +2500,11 @@ class CreatePackages
             return 0;
         }
         $published = preg_replace('/^\d+:/', '', $plan['published_consumers'][$stream][$name] ?? '');
-        $pattern = '/^' . preg_quote($version, '/') . ($type === 'apk' ? '-r' : '-') . '(\d+)(?:[.][A-Za-z0-9.+_~]+)?$/D';
         // A SONAME rebuild changes a same-upstream package. Anchor its revision
         // to the recorded incompatible consumer, so retrying the same transition
         // does not keep incrementing it. New upstream versions start normally.
-        return preg_match($pattern, $published, $release) ? (int) $release[1] + 1 : 0;
+        $revision = self::matchingRevision($published, $version, $type);
+        return $revision === null ? 0 : $revision + 1;
     }
 
     private static function iterationKey(string $name, string $version, string $architecture, string $type): string
@@ -2542,7 +2538,7 @@ class CreatePackages
         return max($maxIteration + 1, self::migrationRevisionFloor($name, $version, $architecture, $packageType));
     }
 
-    private static function publishedIteration(string $name, string $version, string $architecture, string $type): int
+    private static function publishedIteration(string $name, string $version, string $architecture, string $type, ?array $availableSonames = null): int
     {
         $version = $type === 'apk' ? self::validApkPackageVersion($version) : $version;
         $name = $type === 'deb' ? str_replace('_', '-', $name) : $name;
@@ -2557,7 +2553,14 @@ class CreatePackages
             $published = preg_replace('/^\d+:/', '', $package['version']);
             $published = $type === 'apk' ? self::validApkPackageVersion($published) : $published;
             if (preg_match($pattern, $published, $release)) {
-                $maximum = max($maximum, (int) $release[1]);
+                $revision = (int) $release[1];
+                // An installed library that requires a retired SONAME needs an upgrade
+                // even when its upstream version and its own SONAME stay the same.
+                if ($availableSonames !== null && array_any($package['requires'] ?? [], static fn ($required) =>
+                    str_starts_with($required, 'php-zts-soname-') && !in_array($required, $availableSonames, true))) {
+                    ++$revision;
+                }
+                $maximum = max($maximum, $revision);
             }
         }
         return $maximum;
