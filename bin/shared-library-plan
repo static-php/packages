@@ -1440,10 +1440,7 @@ def cohort(args):
                 candidate_version = package['evr'] if args.type == 'rpm' else version
                 if previous_version:
                     ordering = native_compare(args.type, candidate_version, previous_version)
-                    retry = plan.get('publication_retries', {}).get(identifier, {})
-                    if owner_stream and retry:
-                        retry = published.get(identifier, {})
-                    if ordering < 0 or (ordering == 0 and file_sha256(path) != retry.get('published_archive_sha256')):
+                    if ordering < 0 or (ordering == 0 and candidate_archives[(stream, name)] != published[identifier].get('published_archive_sha256')):
                         raise RuntimeError('Selected library must have a new package revision: ' + name)
                 with tempfile.TemporaryDirectory(prefix='shared-library-cohort-') as temporary:
                     if not extract_metadata(path, args.type, temporary):

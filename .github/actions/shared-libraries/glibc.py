@@ -283,7 +283,7 @@ def package_library_archives(kind, directory, sdk, manifest, stream=None):
         run(['php', 'bin/spp', 'package', '--libs-only', '--type=' + kind, '--buildroot=' + str(sdk),
              *manifest_option, *selection, *(['--phpv=' + stream] if stream else []),
              *revision_flags()], env=environment)
-        if selected and not revision_flags() and environment.get('SPP_NATIVE_INVENTORY'):
+        if stream and selected and not revision_flags():
             run(['python3', 'bin/retain-published-consumers', kind, packages, environment['SPP_NATIVE_INVENTORY'], '--libraries'])
     run(['php', 'bin/build-payload', 'manifest', '--root', sdk, '--type', kind,
          *manifest_option, '--output', owner / 'shared-libraries.json'], env=environment)

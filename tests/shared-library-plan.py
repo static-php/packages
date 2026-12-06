@@ -594,11 +594,11 @@ class SharedLibraryPlan(unittest.TestCase):
                     planner['cohort'](args)
                 args.php_streams = '8.2'
                 plan['baseline_states'][0]['stream_libraries']['8.2']['fixture'].update(
-                    published_version='1.0-r2', published_archive_sha256=planner['file_sha256'](artifacts / 'fixture.apk'))
+                    published_version='1.0-r2', published_archive_sha256='different-archive')
                 (temporary / 'plan.json').write_text(json.dumps(plan))
                 with self.assertRaisesRegex(RuntimeError, 'new package revision'):
                     planner['cohort'](args)
-                plan['publication_retries'] = {'fixture': {'published_version': '1.0-r8'}}
+                plan['baseline_states'][0]['stream_libraries']['8.2']['fixture']['published_archive_sha256'] = planner['file_sha256'](artifacts / 'fixture.apk')
                 (temporary / 'plan.json').write_text(json.dumps(plan))
                 planner['cohort'](args)
                 args.php_streams = ''
