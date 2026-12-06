@@ -362,6 +362,10 @@ class PayloadCache(unittest.TestCase):
 
         args.compile_packages = 'ext-phpser,pqcrypto'
         cache.restore(args)
+        args.payload = self.root / 'derived-additions'
+        args.allow_all_components = True
+        args.compile_packages = 'phpser'
+        cache.restore(args)
         receipt = cache.read(args.payload / 'consumer-cache-seed.json')
         self.assertEqual(receipt['rebuild_packages'], ['phpser', 'pqcrypto'])
         self.assertEqual(receipt['coverage']['shared'], ['imagick'])

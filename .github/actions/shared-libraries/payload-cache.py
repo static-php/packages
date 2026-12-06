@@ -324,8 +324,11 @@ def restore_payload(args):
         allowed_abi = {name.strip() for name in getattr(args, 'abi_rebuild_libraries', '').split(',') if name.strip()}
         if incompatible - allowed_abi:
             raise RuntimeError('Cached PHP payload is incompatible with the current SDK ABI')
+        # A complete ABI rebuild must also compile shared extensions added since the seed.
+        if getattr(args, 'allow_all_components', False):
+            packages.update(set(shared) - set(manifest.get('coverage', {}).get('shared', [])))
         coverage = profiles.cache_restore_coverage(manifest['build_payload'], manifest.get('coverage', {}),
-                                                   args.root, args.stream, requested_packages)
+                                                   args.root, args.stream, packages)
         write(staged / 'build-payload.json', manifest['build_payload'])
         cache_exact = manifest.get('key') == args.key
         allowed_packages = set(packages)

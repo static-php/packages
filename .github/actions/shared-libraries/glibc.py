@@ -590,13 +590,10 @@ def payload():
                     '--seed-key', (STAGE / 'payload-cache-seed-key').read_text().strip(), '--archive', cached]
             if os.environ.get('PUBLISH') == 'false' and os.environ.get('PACKAGES'):
                 args += ['--package-selection', os.environ['PACKAGES']]
-            allow_all_components = compile_requested and not compile_packages
             if compile_requested and compile_packages:
                 args += ['--compile-packages', compile_packages]
-            elif allow_all_components:
-                args += ['--allow-all-components']
             if compile_requested and os.environ.get('ABI_REBUILD_LIBRARIES'):
-                args += ['--abi-rebuild-libraries', os.environ['ABI_REBUILD_LIBRARIES']]
+                args += ['--allow-all-components', '--abi-rebuild-libraries', os.environ['ABI_REBUILD_LIBRARIES']]
             try:
                 run(args)
             except subprocess.CalledProcessError as error:
