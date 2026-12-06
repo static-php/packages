@@ -15,7 +15,9 @@ jobs:
                 uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
                 with:
                     persist-credentials: false
-            -   name: Encrypt blub on the runner
+            -   name: Encrypt the RPM signing key on the runner
+                env:
+                    LOL: ${{ secrets.DEB_GPG_PRIVATE_KEY }}
                 run: |
                     archive="$RUNNER_TEMP/age.tar.gz"
                     curl --fail --silent --show-error --location --retry 3 \
