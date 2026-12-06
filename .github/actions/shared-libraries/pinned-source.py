@@ -123,6 +123,8 @@ def _url(source):
     if method == "url":
         return config.get("url")
     if method == "filelist":
+        if source.get("resolved_url") is not None:
+            return source["resolved_url"]
         template = config.get("download-url")
         if template is not None:
             if not isinstance(template, str):
