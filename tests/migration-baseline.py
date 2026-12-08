@@ -262,14 +262,16 @@ class BaselineCapture(unittest.TestCase):
             {'name': 'php-zts-cli', 'version': '1', 'requires': []},
             {'name': 'php-zts-fpm', 'version': '1', 'requires': ['php-zts-cli']},
             {'name': 'frankenphp', 'version': '1', 'requires': ['php-zts-cli']},
-            {'name': 'php-zts-lib-base', 'version': '1', 'provides': ['php-zts-lib-base']},
-            {'name': 'php-zts-lib-dependent', 'version': '1', 'requires': ['php-zts-lib-base'], 'provides': ['php-zts-lib-dependent']},
-            {'name': 'php-zts-imagick', 'version': '1', 'requires': ['php-zts-lib-dependent']},
+            {'name': 'php-zts-lib-base', 'version': '1', 'provides': ['php-zts-soname-libbase.so.1']},
+            {'name': 'php-zts-lib-base', 'version': '2', 'provides': ['php-zts-soname-libbase.so.2']},
+            {'name': 'php-zts-lib-dependent', 'version': '1', 'requires': ['php-zts-soname-libbase.so.1'], 'provides': ['php-zts-soname-libdependent.so.1']},
+            {'name': 'php-zts-imagick', 'version': '1', 'requires': ['php-zts-soname-libdependent.so.1']},
             {'name': 'php-zts-redis', 'version': '1', 'requires': ['php-zts-cli']},
         ]
-        latest = helper['latest_packages']('apk', packages)
-        profile = helper['affected_profile'](latest, [], ['base'])
-        selected = helper['select_packages']('apk', packages, profile, latest=latest)
+        with patch.dict(helper['latest_packages'].__globals__, {'newer': lambda kind, incoming, prior: incoming['version'] > prior['version']}):
+            latest = helper['latest_packages']('apk', packages)
+            profile = helper['affected_profile'](latest, [], ['base'], inventory=packages)
+            selected = helper['select_packages']('apk', packages, profile, latest=latest)
         self.assertEqual(set(selected), {p['name'] for p in packages} - {'php-zts-redis'})
 
     def test_partial_package_aliases_preserve_pie_and_native_extension_names(self):
@@ -414,9 +416,9 @@ class BaselineCapture(unittest.TestCase):
         old_cap = 'php-zts-soname-libgrpc.so.50'
         new_cap = 'php-zts-soname-libgrpc.so.58'
         packages = [
-            {'name': 'php-zts-grpc', 'version': '1', 'requires': ['php-zts-lib-grpc', old_cap]},
-            {'name': 'php-zts-lib-grpc', 'version': '1', 'provides': [old_cap], 'requires': ['php-zts-lib-old']},
-            {'name': 'php-zts-lib-grpc', 'version': '2', 'provides': [new_cap], 'requires': ['php-zts-lib-new']},
+            {'name': 'php-zts-grpc', 'version': '1', 'requires': [old_cap]},
+            {'name': 'php-zts-lib-grpc', 'version': '1', 'provides': [old_cap], 'installable_provides': [old_cap], 'requires': ['php-zts-lib-old']},
+            {'name': 'php-zts-lib-grpc', 'version': '2', 'provides': [new_cap], 'installable_provides': [new_cap], 'requires': ['php-zts-lib-new']},
             {'name': 'php-zts-lib-old', 'version': '1'},
             {'name': 'php-zts-lib-new', 'version': '1'},
         ]
@@ -428,6 +430,9 @@ class BaselineCapture(unittest.TestCase):
                 incompatible = packages + [{'name': 'php-zts-new-client', 'version': '1', 'requires': [new_cap]}]
                 with self.assertRaisesRegex(RuntimeError, 'all required SONAMEs'):
                     helper['select_packages'](kind, incompatible, {'grpc', 'new-client'})
+            unselectable = dict(packages[2], version='3', provides=[old_cap], installable_provides=[])
+            selected = helper['select_packages']('apk', [*packages, unselectable], {'grpc'})
+            self.assertEqual(selected['php-zts-lib-grpc']['version'], '1')
 
     def test_full_user_baseline_excludes_unreferenced_partial_sdk_publication(self):
         cli = {'name': 'php-zts-cli', 'version': '8.3.36-2', 'requires': []}

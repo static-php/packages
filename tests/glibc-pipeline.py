@@ -313,7 +313,8 @@ class Pipeline(unittest.TestCase):
                             'compile_full': False, 'compile_packages': [], 'reuse_payload': True}},
                         'abi_consumer_requests': {'8.2': {'full': False, 'consumers': [], 'packages': []}}}
                     snapshot = {'type': kind, 'php_stream': '8.2', 'architecture': 'arm64', 'inventory': [
-                        {'name': 'php-zts-' + component, 'version': '1.0-1', 'requires': ['php-zts-lib-grpc']},
+                        {'name': 'php-zts-lib-grpc', 'version': '1.0-1', 'provides': ['php-zts-soname-libgrpc.so.1']},
+                        {'name': 'php-zts-' + component, 'version': '1.0-1', 'requires': ['php-zts-soname-libgrpc.so.1']},
                         {'name': 'php-zts-ssh2', 'version': '1.0-1', 'requires': ['php-zts-lib-libssh2']}]}
                     self.assertTrue(glibc.scope_abi_consumers(plan, snapshot, '8.2'))
                     request = plan['php_requests']['8.2']

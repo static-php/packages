@@ -332,9 +332,11 @@ def assert_elf(kind, names, manifest=None):
             if provider and provider != owner:
                 if owner not in required_by_owner:
                     required_by_owner[owner] = dependencies(kind, owner)
-                required = required_by_owner[owner]
-                base = re.search(r'(?<![A-Za-z0-9+_.-])' + re.escape(provider) + r'(?![A-Za-z0-9+_.-])', required)
-                if not base:
+                pattern = r'[^a-z0-9.]' if kind == 'deb' else r'[^a-z0-9.+]'
+                encoded = re.sub(pattern, lambda match: '-' + match[0].encode().hex(), soname)
+                canonical = 'php-zts-soname-' + encoded
+                required = set(re.findall(r'[A-Za-z0-9+_.-]+', required_by_owner[owner]))
+                if canonical not in required and provider not in required:
                     raise RuntimeError(f'{owner}: {soname} lacks its private package dependency on {provider}')
     if not elf_count:
         raise RuntimeError('Installed package set contains no dynamic ELF objects')
@@ -751,19 +753,19 @@ def build_fixtures(kind):
     ):
         directory = root / stage
         capability = f'php-zts-soname-libspprtfixture.so.{abi}'
-        fixture_package(kind, directory, library_name, lib_version, libraries[abi], provides=[capability, f'php-zts-soname-x86-5f64-libspprtfixture.so.{abi}'])
+        provides = [capability, f'php-zts-soname-x86-5f64-libspprtfixture.so.{abi}']
+        if kind == 'apk':
+            provides = [name + '=' + lib_version + '-r0' for name in provides]
+        fixture_package(kind, directory, library_name, lib_version, libraries[abi], provides=provides)
         if stage == 'incompatible':
             for archive in (root / 'compatible').glob('*.' + kind):
                 if archive.name.startswith(library_name):
                     shutil.copy2(archive, directory / archive.name)
         for name, revision in zip(consumers, revisions):
             consumer_abi = 2 if revision == 3 else 1
-            deps = [f'{library_name} (>= {"2.0.0" if consumer_abi == 2 else "1.0.0"})']
-            # Published consumers keep their old requirement until upgraded.
-            scope = '' if revision == 3 else 'x86-5f64-'
-            deps.append(f'php-zts-soname-{scope}libspprtfixture.so.{consumer_abi}')
             fixture_package(kind, directory, name, f'{revision}.0.0',
-                            {'/usr/bin/' + name: binaries[consumer_abi]}, depends=deps)
+                            {'/usr/bin/' + name: binaries[consumer_abi]},
+                            depends=[f'php-zts-soname-libspprtfixture.so.{consumer_abi}'])
         index_repo(kind, directory)
 
 

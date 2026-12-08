@@ -242,9 +242,10 @@ def record_publication(source, kind, target, stream):
         baseline.setdefault('consumer_versions', {})[selected] = {name: version_of(item) for name, item in latest.items()}
         baseline.setdefault('consumer_native_metadata', {})[selected] = latest
         dependencies = baseline.setdefault('consumer_dependencies', {}).setdefault(selected, {})
+        owners = planner['native_library_owners'](captured['inventory'], baseline['libraries'])
         for package_name, item in latest.items():
-            dependencies[package_name] = sorted(set(dependencies.get(package_name, [])) | {
-                name[len('php-zts-lib-'):] for name in item.get('requires', []) if name.startswith('php-zts-lib-')})
+            native = {owner for name in item.get('requires', []) for owner in owners.get(name, ())}
+            dependencies[package_name] = sorted(set(dependencies.get(package_name, [])) | native)
     baseline['consumer_inventory_complete'] = True
     baseline['consumer_inventory_streams'] = sorted(value['snapshots'])
     if kind != 'rpm':

@@ -492,23 +492,14 @@ final class SharedLibraries
         }
         $result = [];
         foreach ($this->dependenciesForFiles($files, $ownId, $extraDlopen) as $dependency) {
-            $version = $this->getPackageVersion($dependency['id'], $type);
-            if ($version === null) {
-                throw new RuntimeException("Missing resolved {$type} package version for {$dependency['id']}");
+            if ($dependency['sonames'] === []) {
+                $result[] = $dependency['package'];
             }
-            $result[] = match ($type) {
-                'deb' => $dependency['package'] . ' (>= ' . $version . ')',
-                'apk' => $dependency['package'] . '>=' . $version,
-                default => $dependency['package'] . ' >= ' . $version,
-            };
+            $provides = $this->packageProvides[$type][$dependency['id']] ?? null;
             foreach ($dependency['sonames'] as $soname) {
                 $capability = $this->sonameCapability($soname, $type);
-                $provides = $this->packageProvides[$type][$dependency['id']] ?? null;
                 if ($provides !== null && !in_array($capability, $provides, true)) {
-                    $capability = $this->legacySonameCapability($soname, $type);
-                    if (!in_array($capability, $provides, true)) {
-                        throw new RuntimeException("Published {$dependency['package']} {$version} does not provide required private SONAME {$soname}");
-                    }
+                    throw new RuntimeException("Published {$dependency['package']} does not provide required private SONAME {$capability} for {$type}; publish an updated library package first");
                 }
                 $result[] = $capability;
             }

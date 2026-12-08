@@ -166,11 +166,13 @@ class RepositoryState(unittest.TestCase):
         debug_archive = archive.with_name('zlib-debuginfo.deb')
         debug_archive.write_bytes(b'new published debuginfo')
         package = {'name': 'php-zts-lib-zlib', 'version': '2-r0', 'architecture': 'arm64',
+                   'provides': ['php-zts-soname-libz.so.1'],
                    'publication_url': 'https://example.com/new-zlib.deb',
                    'published_checksum': {'algorithm': 'sha256', 'value': hashlib.sha256(archive.read_bytes()).hexdigest()}}
         debug_package = dict(package, name='php-zts-lib-zlib-debuginfo', publication_url='https://example.com/new-zlib-debuginfo.deb',
                              published_checksum={'algorithm': 'sha256', 'value': hashlib.sha256(debug_archive.read_bytes()).hexdigest()})
         planner = {'archive_identity': lambda path, kind: tuple((package if path == archive else debug_package)[field] for field in ('name', 'version', 'architecture')),
+                   'native_library_owners': state.runpy.run_path(str(ROOT / 'bin/shared-library-plan'))['native_library_owners'],
                    'native_compare': lambda kind, left, right: (left > right) - (left < right),
                    'archive_runtime_json': lambda *_: {'version': '1.3.2', 'source_hash': 'new-source', 'elf': {}},
                    'METADATA': 'usr/share/php-zts/libraries'}
@@ -178,7 +180,7 @@ class RepositoryState(unittest.TestCase):
             return None
         freezer = {'published_inventory': published_inventory, 'fetch': lambda *_: None,
                    'snapshot_inventory': lambda args, refresh=False: {'inventory': [package, debug_package,
-                       {'name': 'php-zts-grpc', 'version': '1.85.1-5', 'requires': ['php-zts-lib-grpc']}]}}
+                       {'name': 'php-zts-grpc', 'version': '1.85.1-5', 'requires': ['php-zts-soname-libz.so.1']}]}}
         with patch.dict(os.environ, MATRIX_ARCH='arm64'), patch.object(state.runpy, 'run_path', side_effect=[planner, freezer]):
             state.record_publication(Path('cohort'), 'deb', 'alma8-arm64', '8.6')
         self.assertEqual(state.load('deb', 'arm64', '8.6')['baseline']['libraries']['zlib']['source_hash'], 'new-source')
@@ -186,7 +188,7 @@ class RepositoryState(unittest.TestCase):
         self.assertNotIn('published_debug_required', baseline['libraries']['zlib'])
         self.assertNotIn('published_debug_archive', baseline['libraries']['zlib'])
         self.assertEqual(baseline['consumers']['8.6'], ['php-zts-grpc', 'php-zts-ssh2'])
-        self.assertEqual(baseline['consumer_dependencies']['8.6']['php-zts-grpc'], ['grpc'])
+        self.assertEqual(baseline['consumer_dependencies']['8.6']['php-zts-grpc'], ['zlib'])
         self.assertEqual(state.load('deb', 'arm64', '8.5'), other)
         debug_archive.unlink()
         freezer['snapshot_inventory'] = lambda args, refresh=False: {'inventory': [package]}

@@ -24,6 +24,20 @@ function assertRecommendation(bool $condition, string $message): void
     }
 }
 
+function recommendationHeader(string $archive, string $type): string
+{
+    if ($type === 'rpm') {
+        return runRecommendationCommand(['rpm', '-qp', '--qf', "Packager: %{PACKAGER}\nURL: %{URL}\n", $archive]);
+    }
+    if ($type === 'apk') {
+        return runRecommendationCommand(['tar', '-xOf', '-', '.PKGINFO'], runRecommendationCommand(['gzip', '-dc', $archive]));
+    }
+    $member = current(array_filter(explode("\n", runRecommendationCommand(['ar', 't', $archive])),
+        static fn (string $name): bool => str_starts_with($name, 'control.tar')));
+    $compression = str_ends_with($member, '.gz') ? '-xOzf' : '-xOJf';
+    return runRecommendationCommand(['tar', $compression, '-', './control'], runRecommendationCommand(['ar', 'p', $archive, $member]));
+}
+
 function removeRecommendationFixture(string $path): void
 {
     if (!is_dir($path) || is_link($path)) {
@@ -76,6 +90,8 @@ try {
     file_put_contents(BUILD_BIN_PATH . '/php-fpm', 'FPM fixture');
     file_put_contents(BUILD_BIN_PATH . '/frankenphp', "#!/bin/sh\nif [ \"\$1\" = completion ]; then printf '# fixture completion\\n'; else printf 'FrankenPHP v1.13.3 PHP 8.6.0 Caddy v2.11.7\\n'; fi\n");
     chmod(BUILD_BIN_PATH . '/frankenphp', 0755);
+    mkdir(BUILD_ROOT_PATH . '/debug');
+    file_put_contents(BUILD_ROOT_PATH . '/debug/frankenphp.debug', 'FrankenPHP debug fixture');
     $helpers = strstr(file_get_contents(BASE_PATH . '/bin/spp'), 'function setupGithubToken(');
     assertRecommendation(is_string($helpers), 'Missing package path helpers');
     eval('use staticphp\\step\\CreatePackages;' . $helpers);
@@ -86,6 +102,12 @@ try {
     $prefix = CreatePackages::getPrefix();
     $expected = [$prefix . '-fileinfo', $prefix . '-curl'];
     sort($expected);
+    $maintainer = 'Marc Henderkes <pkg@henderkes.com>';
+    $expectedMetadata = match ($type) {
+        'rpm' => ["Packager: $maintainer", 'URL: https://rpms.henderkes.com'],
+        'deb' => ["Maintainer: $maintainer", 'Homepage: https://debs.henderkes.com'],
+        'apk' => ["maintainer = $maintainer", 'url = https://apks.henderkes.com'],
+    };
     file_put_contents($root . '/payload', 'SAPI recommendation fixture');
     $frankenFiles = [
         'Caddyfile', 'content/index.php',
@@ -113,7 +135,7 @@ try {
         try {
             if ($sapi === 'frankenphp') {
                 $method = match ($type) { 'rpm' => 'createRpmPackage', 'deb' => 'createDebPackage', 'apk' => 'createApkPackage' };
-                $sapiPackage->$method('x86_64', [], '1');
+                $sapiPackage->$method('x86_64', [], '1', debuginfo: true);
             } else {
                 $fixture = new class($sapiPackage->getName(), $root . '/payload', $recommendations) implements package {
                     public function __construct(private string $name, private string $payload, private array $recommendations) {}
@@ -131,9 +153,24 @@ try {
             file_put_contents($root . '/' . $sapi . '.log', ob_get_clean());
         }
         $name = $sapiPackage->getName();
-        $artifacts = glob(DIST_PATH . '/' . $type . '/' . $name . '*.' . $type);
+        $directory = DIST_PATH . '/' . $type;
+        $separator = $type === 'deb' ? '_' : '-';
+        $artifacts = glob("$directory/{$name}{$separator}[0-9]*.$type");
         assertRecommendation(count($artifacts) === 1, 'Expected one native ' . $sapi . ' package');
         $artifact = $artifacts[0];
+        $header = recommendationHeader($artifact, $type);
+        $headers = [$artifact => $header];
+        if ($sapi === 'frankenphp') {
+            $debug = glob("$directory/{$name}-debuginfo{$separator}[0-9]*.$type");
+            assertRecommendation(count($debug) === 1, 'Expected one FrankenPHP debuginfo package');
+            $headers[$debug[0]] = recommendationHeader($debug[0], $type);
+        }
+        foreach ($headers as $archive => $metadata) {
+            $fields = explode("\n", $metadata);
+            foreach ($expectedMetadata as $field) {
+                assertRecommendation(in_array($field, $fields, true), basename($archive) . ' is missing ' . $field);
+            }
+        }
         if ($sapi === 'frankenphp') {
             if ($type === 'rpm') {
                 $entries = runRecommendationCommand(['rpm', '-qp', '--qf', '[%{FILENAMES} %{FILEUSERNAME}:%{FILEGROUPNAME} %{FILEMODES:perms}\n]', $artifact]);
@@ -181,8 +218,6 @@ try {
             assertRecommendation($weak === $expected, $sapi . ' RPM has incorrect native Recommends');
             $strong = runRecommendationCommand(['rpm', '-qp', '--requires', $artifact]);
         } elseif ($type === 'deb') {
-            $member = current(array_filter(explode("\n", runRecommendationCommand(['ar', 't', $artifact])), static fn (string $name): bool => str_starts_with($name, 'control.tar')));
-            $header = runRecommendationCommand(['tar', '-xOJf', '-', './control'], runRecommendationCommand(['ar', 'p', $artifact, $member]));
             preg_match('/^Recommends: (.*)$/m', $header, $match);
             $weak = isset($match[1]) ? array_map('trim', explode(',', $match[1])) : [];
             sort($weak);
@@ -190,7 +225,7 @@ try {
             preg_match('/^Depends: (.*)$/m', $header, $match);
             $strong = $match[1] ?? '';
         } else {
-            $strong = runRecommendationCommand(['tar', '-xOf', '-', '.PKGINFO'], runRecommendationCommand(['gzip', '-dc', $artifact]));
+            $strong = $header;
         }
         foreach ($expected as $recommendation) {
             assertRecommendation(!str_contains($strong, $recommendation), $sapi . ' makes ' . $recommendation . ' a hard dependency');

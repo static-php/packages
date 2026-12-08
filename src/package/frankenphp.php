@@ -147,6 +147,8 @@ class frankenphp implements package
             '-v', $rpmVersion,
             '--description', "FrankenPHP - The Modern PHP Webserver",
             '--license', $this->getLicense(),
+            '--maintainer', CreatePackages::MAINTAINER,
+            '--url', CreatePackages::RPM_HOMEPAGE,
             '--config-files', '/etc/frankenphp/Caddyfile',
         ];
 
@@ -240,6 +242,8 @@ class frankenphp implements package
                     '--iteration', $rpmRelease,
                     '--architecture', $architecture,
                     '--license', $this->getLicense(),
+                    '--maintainer', CreatePackages::MAINTAINER,
+                    '--url', CreatePackages::RPM_HOMEPAGE,
                     '--depends', sprintf('%s = %s-%s', $name, $rpmVersion, $rpmRelease),
                     $frankenDbg . '=/usr/lib/debug/usr/bin/' . basename($frankenDbg),
                 ];
@@ -305,6 +309,8 @@ class frankenphp implements package
             '-v', $debVersion,
             '--architecture', $debArch,
             '--license', $this->getLicense(),
+            '--maintainer', CreatePackages::MAINTAINER,
+            '--url', CreatePackages::DEB_HOMEPAGE,
             '--config-files', '/etc/frankenphp/Caddyfile',
             '--provides', 'frankenphp',
         ];
@@ -428,6 +434,8 @@ class frankenphp implements package
                     '--iteration', $debIteration,
                     '--architecture', $debArch,
                     '--license', $this->getLicense(),
+                    '--maintainer', CreatePackages::MAINTAINER,
+                    '--url', CreatePackages::DEB_HOMEPAGE,
                     '--depends', sprintf('%s (= %s-%s)', $name, $debVersion, $debIteration),
                     $frankenDbg . '=/usr/lib/debug/usr/bin/' . basename($frankenDbg),
                 ];
@@ -479,10 +487,10 @@ class frankenphp implements package
             'release' => $iteration,
             'section' => 'default',
             'priority' => 'optional',
-            'maintainer' => 'Marc Henderkes <pkg@henderkes.com>',
+            'maintainer' => CreatePackages::MAINTAINER,
             'description' => "FrankenPHP - Modern PHP application server",
             'vendor' => 'Marc Henderkes',
-            'homepage' => 'https://apks.henderkes.com',
+            'homepage' => CreatePackages::APK_HOMEPAGE,
             'license' => $this->getLicense(),
         ];
 
@@ -650,10 +658,10 @@ class frankenphp implements package
             'release' => $iteration,
             'section' => 'default',
             'priority' => 'optional',
-            'maintainer' => 'Marc Henderkes <pkg@henderkes.com>',
+            'maintainer' => CreatePackages::MAINTAINER,
             'description' => "Debug symbols for FrankenPHP",
             'vendor' => 'Marc Henderkes',
-            'homepage' => 'https://apks.henderkes.com',
+            'homepage' => CreatePackages::APK_HOMEPAGE,
             'license' => $this->getLicense(),
             'depends' => [sprintf('%s=%s-r%s', $name, $version, $iteration)],
             'contents' => [

@@ -105,6 +105,11 @@ try {
     $frankenDependencies = new ReflectionMethod(frankenphp::class, 'sharedDependencies');
     $create = new ReflectionMethod(CreatePackages::class, 'createPackageWithFpm');
     $stable = 'php-zts-shared-runtime-86-abi20260924';
+    $layoutDependency = match ($type) {
+        'rpm' => 'php-zts-runtime-layout >= 3',
+        'deb' => 'php-zts-runtime-layout (>= 3)',
+        'apk' => 'php-zts-runtime-layout>=3',
+    };
     foreach (['8.6.0-dev' => '-dev0', '8.6.0alpha1' => '-alpha1', '8.6.0beta3' => '-beta3',
         '8.6.0RC2' => '-rc2', '8.6.0RC5' => '-rc5', '8.6.0' => '', '8.6.1RC1' => '', '8.6.1' => ''] as $php => $phase) {
         $runtime->setValue(null, [CreatePackages::normalizeVersion($php), 'x86_64']);
@@ -117,6 +122,7 @@ try {
             $requires = $metadata['depends'] ?? [];
             if ($package->getName() === 'php-zts-cli') {
                 abiCheck(in_array($capability, $provides, true), 'CLI does not provide its precise PHP ABI');
+                abiCheck($requires === [$layoutDependency], 'CLI can retain a runtime layout with old restart hooks');
                 if ($phase !== '') {
                     abiCheck(!in_array($stable . '-1', $provides, true), 'Prerelease CLI also advertises the stable ABI');
                 }
@@ -144,10 +150,13 @@ try {
             $artifact = array_values(array_diff(glob(DIST_PATH . '/' . $type . '/*.' . $type), $previousArchives));
             abiCheck(count($artifact) === 1, 'Expected one native archive for ' . $name . ' at ' . $php);
             $header = match ($type) {
-                'rpm' => abiCommand(['rpm', '-qp', '--qf', "%{VERSION}-%{RELEASE}\n[%{REQUIRENAME}\n][%{PROVIDENAME}\n]", $artifact[0]]),
+                'rpm' => abiCommand(['rpm', '-qp', '--qf', "%{VERSION}-%{RELEASE}\n[%{REQUIRENAME} %{REQUIREFLAGS:depflags} %{REQUIREVERSION}\n][%{PROVIDENAME}\n]", $artifact[0]]),
                 'deb' => abiCommand(['dpkg-deb', '-f', $artifact[0]]),
                 'apk' => abiCommand(['tar', '-xOf', '-', '.PKGINFO'], abiCommand(['gzip', '-dc', $artifact[0]])),
             };
+            if ($name === 'php-zts-cli') {
+                abiCheck(str_contains($header, $layoutDependency), 'Native CLI archive omits the versioned runtime-layout dependency');
+            }
             if ($package instanceof pie) {
                 $expected = match ($type) {'rpm' => '1.5.5_86', 'deb' => '1.5.5+php86', 'apk' => '1.5.5.0_p86'};
                 abiCheck(str_contains($header, $expected . ($type === 'apk' ? '-r' : '-') . $revision), 'PIE archive has a PHP prerelease in its version');

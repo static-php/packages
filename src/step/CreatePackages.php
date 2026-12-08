@@ -18,6 +18,11 @@ use staticphp\CraftConfig;
 
 class CreatePackages
 {
+    public const MAINTAINER = 'Marc Henderkes <pkg@henderkes.com>';
+    public const RPM_HOMEPAGE = 'https://rpms.henderkes.com';
+    public const DEB_HOMEPAGE = 'https://debs.henderkes.com';
+    public const APK_HOMEPAGE = 'https://apks.henderkes.com';
+
     private static array $versionArch = [];
     private static $extensions = [];
     private static $sharedExtensions = [];
@@ -640,28 +645,34 @@ class CreatePackages
         $normalizeArch = static fn (string $arch): string => match ($arch) {'amd64' => 'x86_64', 'arm64' => 'aarch64', default => $arch};
         foreach (self::$sharedLibraries->libraryIds() as $id) {
             self::$sharedLibraries->setPublishedProvides($id, $type, null);
-            if (self::$sharedLibraries->getPackageVersion($id, $type) !== null && ($packages === [] || in_array($id, $selected, true))) {
+            $packaging = in_array($id, $selected, true);
+            if ($packages === [] || ($packaging && self::$sharedLibraries->getPackageVersion($id, $type) !== null)) {
                 continue;
             }
             $source = SharedLibraries::normalizeVersion(self::$sharedLibraries->get($id)['version']);
             $source = $type === 'apk' ? self::toApkVersion($source) : $source;
             $resolved = null;
-            $resolvedPackage = null;
+            $provides = null;
             foreach ($packages as $package) {
                 if (($package['name'] ?? '') !== self::$sharedLibraries->libraryPackageName($id)
                     || $normalizeArch($package['architecture'] ?? '') !== self::$sharedLibraries->architecture()) {
                     continue;
                 }
+                $capabilities = $type === 'apk' ? ($package['installable_provides'] ?? $package['provides'] ?? null) : ($package['provides'] ?? null);
+                if ($capabilities !== null) {
+                    $provides = [...($provides ?? []), ...$capabilities];
+                }
                 $version = $package['version'];
                 $upstream = preg_replace($type === 'apk' ? '/-r[0-9]+$/D' : '/-[^-]+$/D', '', $version);
                 if ($upstream === $source && ($resolved === null || self::compareMigrationVersions($type, $version, $resolved) > 0)) {
                     $resolved = $version;
-                    $resolvedPackage = $package;
                 }
             }
             if ($resolved !== null) {
                 self::$sharedLibraries->setPackageVersion($id, $type, $resolved);
-                self::$sharedLibraries->setPublishedProvides($id, $type, $resolvedPackage['provides'] ?? null);
+            }
+            if (!$packaging) {
+                self::$sharedLibraries->setPublishedProvides($id, $type, $provides);
             }
         }
     }
@@ -1218,12 +1229,14 @@ class CreatePackages
         }
         self::$binaryDependencies = $isDebuginfo ? [] : self::getPayloadBinaryDependencies($config['files'] ?? []);
         if (!$isDebuginfo) {
+            $isCli = $package->getName() === self::getPrefix() . '-cli';
             if (!$package instanceof fpm) {
-                $config['depends'][] = 'php-zts-runtime-layout';
+                // Layout 3 removes the restart hooks that can run during CLI upgrades.
+                $config['depends'][] = $isCli ? runtime_layout::serviceDependency(self::$packageType) : 'php-zts-runtime-layout';
             }
             if (!self::isPhpIndependent($package) && !$package instanceof pie) {
                 $capability = self::getSharedRuntimeCapability();
-                if ($package->getName() === self::getPrefix() . '-cli') {
+                if ($isCli) {
                     $config['provides_unversioned'][] = $capability;
                     $config['conflicts'] = array_values(array_unique([...($config['conflicts'] ?? []), ...self::migrationConflicts()]));
                     $cutoffs = getenv('SPP_MIGRATION_CUTOFFS') ?: BUILD_ROOT_PATH . '/migration-cutoffs.json';
@@ -1432,9 +1445,9 @@ class CreatePackages
             '--architecture', $architecture,
             '--description', $package->getDescription(),
             '--license', $package->getLicense(),
-            '--maintainer', 'Marc Henderkes <pkg@henderkes.com>',
-            '--vendor', 'Marc Henderkes <pkg@henderkes.com>',
-            '--url', 'pkgs.henderkes.com',
+            '--maintainer', self::MAINTAINER,
+            '--vendor', self::MAINTAINER,
+            '--url', self::RPM_HOMEPAGE,
         ], ...$extraArgs];
 
         // Ensure non-CLI packages depend on the same PHP major.minor as php-zts-cli (ignore iteration/patch)
@@ -1641,9 +1654,9 @@ class CreatePackages
             '--iteration', $debIteration,       // Debian revision (includes distro)
             '--description', $package->getDescription(),
             '--license', $package->getLicense(),
-            '--maintainer', 'Marc Henderkes <pkg@henderkes.com>',
-            '--vendor', 'Marc Henderkes <pkg@henderkes.com>',
-            '--url', 'pkgs.henderkes.com',
+            '--maintainer', self::MAINTAINER,
+            '--vendor', self::MAINTAINER,
+            '--url', self::DEB_HOMEPAGE,
         ], ...$extraArgs];
 
         // Ensure non-CLI packages depend on the same PHP major.minor as php-zts-cli (ignore iteration/patch)
@@ -1850,10 +1863,10 @@ class CreatePackages
             'release' => $iteration,
             'section' => 'default',
             'priority' => 'optional',
-            'maintainer' => 'Marc Henderkes <pkg@henderkes.com>',
+            'maintainer' => self::MAINTAINER,
             'description' => $package->getDescription(),
             'vendor' => 'Marc Henderkes',
-            'homepage' => 'https://apks.henderkes.com',
+            'homepage' => self::APK_HOMEPAGE,
             'license' => $package->getLicense(),
             'apk' => [
                 'signature' => [
@@ -1971,6 +1984,10 @@ class CreatePackages
         }
         if (!empty($config['provides_unversioned'])) {
             $nfpmConfig['provides'] = array_values(array_unique([...($nfpmConfig['provides'] ?? []), ...$config['provides_unversioned']]));
+        }
+        if ($package instanceof library && isset($nfpmConfig['provides'])) {
+            // apk only auto-selects versioned providers unless a provider priority is set.
+            $nfpmConfig['provides'] = array_map(static fn (string $name): string => $name . '=' . $fullVersion, $nfpmConfig['provides']);
         }
         if (isset($config['replaces']) && is_array($config['replaces'])) {
             $nfpmConfig['replaces'] = $config['replaces'];

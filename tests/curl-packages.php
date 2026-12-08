@@ -52,6 +52,7 @@ if (!isset($options['type'])) {
 }
 $type = $options['type'];
 check(in_array($type, ['rpm', 'deb', 'apk'], true), 'Unknown package type');
+$architecture = php_uname('m');
 $root = trim(command(['mktemp', '-d', '/tmp/spp-curl-packages-XXXXXXXX']));
 $oldTmp = getenv('TMPDIR');
 try {
@@ -128,7 +129,7 @@ try {
     $libdir = getLibdir() . '/php-zts/lib';
     command(['gcc', '-shared', '-nostdlib', '-fPIC', '-Wl,-soname,libcurl.so.4', '-Wl,--enable-new-dtags,-rpath,' . $libdir, '-o', BUILD_LIB_PATH . '/libcurl.so.4', $root . '/curl.c']);
     command(['gcc', '-shared', '-nostdlib', '-fPIC', '-Wl,--enable-new-dtags,-rpath,' . $libdir, '-o', $module, $root . '/module.c', '-L' . BUILD_LIB_PATH, '-l:libcurl.so.4']);
-    $manifest = ['schema' => 1, 'linkage' => 'shared', 'architecture' => 'x86_64', 'libc' => 'glibc', 'runtime_libdir' => $libdir, 'libraries' => ['curl' => [
+    $manifest = ['schema' => 1, 'linkage' => 'shared', 'architecture' => $architecture, 'libc' => 'glibc', 'runtime_libdir' => $libdir, 'libraries' => ['curl' => [
         'version' => '8.21.0', 'source_hash' => str_repeat('c', 64), 'license' => 'curl',
         'license_files' => ['license/curl'], 'files' => ['lib/libcurl.so.4'],
         'runtime_assets' => (object) [], 'dlopen_dependencies' => [], 'depends' => [],
@@ -136,26 +137,25 @@ try {
     ]]];
     file_put_contents(BUILD_ROOT_PATH . '/shared-libraries.json', json_encode($manifest, JSON_THROW_ON_ERROR));
     $libraries = new SharedLibraries(BUILD_ROOT_PATH, $libdir);
-    $floor = $type === 'apk' ? '8.21.0-r1' : '8.21.0-1';
-    $libraries->setPackageVersion('curl', $type, $floor);
     (new ReflectionProperty(CreatePackages::class, 'sharedLibraries'))->setValue(null, $libraries);
     (new ReflectionProperty(CreatePackages::class, 'packageType'))->setValue(null, $type);
     $packageConfig = new ReflectionMethod(CreatePackages::class, 'packageConfig');
     $curlConfig = $packageConfig->invoke(null, $curl, false);
     check(!preg_match('/php-zts-lib-[a-z0-9-]+-abi-[0-9]+/', json_encode($curlConfig['depends'])), 'cURL module retains a synthetic library ABI dependency');
-    check(count(array_filter($curlConfig['depends'], static fn (string $dependency): bool => str_starts_with($dependency, 'php-zts-lib-curl ') || str_starts_with($dependency, 'php-zts-lib-curl>='))) === 1, 'cURL module lacks its private-library version floor');
+    check(in_array('php-zts-soname-libcurl.so.4', $curlConfig['depends'], true), 'cURL module lacks its private SONAME dependency');
+    check(!str_contains(json_encode($curlConfig['depends']), 'php-zts-lib-curl'), 'cURL module requires a concrete private library package');
     check(!str_contains(json_encode($packageConfig->invoke(null, new cli(), false)), 'php-zts-lib-curl'), 'CLI acquires cURL library dependencies');
     echo "Passed {$type} cURL shared selection for PHP 8.2–8.6, weak SAPI recommendations, Swoole dependency/loading order, INI ownership and ELF library dependencies.\n";
 
     if (isset($options['native'])) {
-        (new ReflectionProperty(CreatePackages::class, 'versionArch'))->setValue(null, ['8.5.0', 'x86_64']);
+        (new ReflectionProperty(CreatePackages::class, 'versionArch'))->setValue(null, ['8.5.0', $architecture]);
         (new ReflectionProperty(CreatePackages::class, 'iterationOverride'))->setValue(null, '1');
         $method = new ReflectionMethod(CreatePackages::class, match ($type) {
             'rpm' => 'createRpmPackage', 'deb' => 'createDebPackage', 'apk' => 'createApkPackage',
         });
         ob_start();
         try {
-            $method->invoke(null, $curl, '8.5.0', 'x86_64');
+            $method->invoke(null, $curl, '8.5.0', $architecture);
         } finally {
             file_put_contents($root . '/package.log', ob_get_clean());
         }
@@ -169,8 +169,8 @@ try {
         } else {
             $header = command(['tar', '-xOf', '-', '.PKGINFO'], command(['gzip', '-dc', $artifacts[0]]));
         }
-        check(str_contains($header, 'php-zts-lib-curl') && str_contains($header, $floor), 'Native cURL package lacks private library dependencies');
-        check(!str_contains($header, 'libcurl.so.4'), 'Native cURL package requires a system libcurl SONAME');
+        check(str_contains($header, 'php-zts-soname-libcurl.so.4'), 'Native cURL package lacks its private SONAME dependency');
+        check(!str_contains($header, 'php-zts-lib-curl'), 'Native cURL package requires a concrete private library package');
         check(str_contains($header, $prefix . '-cli'), 'Native cURL package lacks the PHP CLI dependency');
         echo "Passed {$type} native cURL package dependency metadata.\n";
     }

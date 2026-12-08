@@ -174,9 +174,13 @@ def apk_index(base, architecture):
         if fields.get('A') not in (architecture, 'noarch'):
             continue
         filename = fields['P'] + '-' + fields['V'] + '.apk'
+        provides = fields.get('p', '')
+        provider_priority = int(fields.get('k', '0'))
         packages.append({'name': fields['P'], 'version': fields['V'], 'architecture': fields['A'],
                          'requires': apk_dependency_names(fields.get('D', '')),
-                         'provides': apk_dependency_names(fields.get('p', '')),
+                         'provides': apk_dependency_names(provides),
+                         'installable_provides': apk_dependency_names(' '.join(
+                             entry for entry in provides.split() if '=' in entry or provider_priority > 0)),
                          'publication_url': base + architecture + '/' + filename,
                          'published_checksum': {'algorithm': 'apk-control-sha1', 'value': fields['C']}})
     key_url = base.split('/alpine/')[0] + '/alpine/key'
@@ -232,18 +236,21 @@ def latest_packages(kind, inventory):
     return latest
 
 
-def affected_profile(latest, packages, libraries, tls=False):
+def affected_profile(latest, packages, libraries, tls=False, inventory=()):
     names = {'php-zts-cli', 'php-zts-fpm', 'frankenphp'} if packages else set()
     if tls:
         names.update({'php-zts-cli', 'php-zts-curl', 'frankenphp'})
     normalize = lambda name: name.removeprefix('php-zts-').replace('_', '-')
     requested = {normalize('pie-zts' if p == 'pie' else p) for p in packages}
     names.update(name for name in latest if normalize(name) in requested)
+    provides = {name: set(package.get('provides', [])) for name, package in latest.items()}
+    for package in inventory:
+        provides.setdefault(package['name'], set()).update(package.get('provides', []))
     affected = {'php-zts-lib-' + name for name in libraries}
     while affected:
         names.update(affected)
         capabilities = {capability for name in affected for capability in
-                        [name, *latest.get(name, {}).get('provides', [])]}
+                        [name, *provides.get(name, ())]}
         affected = {name for name, package in latest.items() if name not in names
                     and not name.endswith(('-debuginfo', '-dbgsym'))
                     and capabilities.intersection(package.get('requires', []))}
@@ -302,7 +309,11 @@ def select_packages(kind, inventory, profile, include_debug=False, latest=None, 
             key = (name, tuple(sorted(capabilities)))
             if key not in cache:
                 def satisfies(package):
-                    return capabilities.issubset({package['name'], *package.get('provides', [])})
+                    available = {name, *package.get('provides', [])}
+                    if kind == 'apk' and name not in capabilities and name not in roots and 'installable_provides' in package:
+                        available = {capability for capability in available if not capability.startswith('php-zts-soname-')}
+                        available.update(package['installable_provides'])
+                    return capabilities.issubset(available)
                 # Prefer the latest version only if it supplies every required
                 # SONAME. Otherwise choose the newest retained compatible one.
                 candidate = latest.get(name)
@@ -429,7 +440,7 @@ def repository_state():
 def snapshot_inventory(args, refresh=False):
     if not refresh:
         cached = repository_state().snapshot(args.type, args.arch, args.php)
-        if cached is not None:
+        if cached is not None and (args.type != 'apk' or all('installable_provides' in item for item in cached['inventory'])):
             return cached
     base, inventory, metadata, keys = published_inventory(args)
     return {'schema': 1, 'type': args.type, 'php_stream': args.php, 'architecture': args.arch,
@@ -480,7 +491,7 @@ def freeze(args):
     if requested or library_plan:
         if library_plan and not libraries:
             raise RuntimeError('Library-only baseline requires planned library updates')
-        profile = affected_profile(latest, requested, libraries, tls=getattr(args, 'tls', False))
+        profile = affected_profile(latest, requested, libraries, tls=getattr(args, 'tls', False), inventory=inventory)
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='spp-freeze-baseline-') as temporary:

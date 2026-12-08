@@ -222,6 +222,23 @@ def required_soname_capabilities(value, stream, name):
     return {item for item in requires if item.startswith('php-zts-soname-')}
 
 
+def native_library_owners(inventory, identifiers=()):
+    prefix = 'php-zts-lib-'
+    owners = {prefix + identifier: {identifier} for identifier in identifiers}
+    for package in inventory:
+        for requirement in package.get('requires', []):
+            if requirement.startswith(prefix) and not requirement.endswith(('-debuginfo', '-dbgsym')):
+                owners.setdefault(requirement, set()).add(requirement[len(prefix):])
+        name = package['name']
+        if name.startswith(prefix) and not name.endswith(('-debuginfo', '-dbgsym')):
+            identifier = name[len(prefix):]
+            owners.setdefault(name, set()).add(identifier)
+            for capability in package.get('provides', []):
+                if capability.startswith('php-zts-soname-'):
+                    owners.setdefault(capability, set()).add(identifier)
+    return owners
+
+
 def compare(old, new, rebuilt_libraries=None):
     if not old['libraries'] and old.get('metadata_scope') != []:
         raise RuntimeError('No published shared-library SONAME baseline')

@@ -110,7 +110,7 @@ try {
         preg_match_all('/\(NEEDED\).*?\[([^\]]+)\]/', $output, $needed);
         command(['objcopy', '--only-keep-debug', BUILD_ROOT_PATH . '/' . $relative, BUILD_ROOT_PATH . '/debug/' . $relative . '.debug']);
         $manifest['libraries']['fixture-' . $id] = [
-            'version' => $id === 'base' ? '1.19' : '1.2.3', 'source_hash' => str_repeat('a', 64), 'license' => 'MIT',
+            'version' => $id === 'base' ? '1.18' : '1.2.3', 'source_hash' => str_repeat('a', 64), 'license' => 'MIT',
             'license_files' => ['licenses/' . $id], 'files' => [$relative],
             'runtime_assets' => (object)[], 'dlopen_dependencies' => [], 'depends' => [],
             'elf' => [$relative => ['soname' => 'libfixture-' . $id . ($id === 'base' ? '++' : '') . '.so.1', 'needed' => $needed[1], 'runpath' => [$libdir]]],
@@ -123,15 +123,17 @@ try {
         $revisionOne = glob(DIST_PATH . '/' . $type . '/*.' . $type);
         $oldConsumer = current(array_filter($revisionOne, static fn ($file) => str_contains(basename($file), 'fixture-consumer')));
         $oldHeader = packageHeader($oldConsumer, $type);
+        $retainedArchive = current(array_filter($revisionOne, static fn ($file) => str_contains(basename($file), 'fixture-base')));
         $manifest = json_decode(file_get_contents(BUILD_ROOT_PATH . '/shared-libraries.json'), true, flags: JSON_THROW_ON_ERROR);
-        $oldFloor = staticphp\util\SharedLibraries::load(BUILD_ROOT_PATH)->getPackageVersion('fixture-base', $type);
+        $oldVersion = staticphp\util\SharedLibraries::load(BUILD_ROOT_PATH)->getPackageVersion('fixture-base', $type);
         file_put_contents($root . '/base.c', "int fixture_base(void) { return 42; }\nint fixture_added(void) { return 42; }\n");
-        file_put_contents($root . '/consumer.c', "extern int fixture_added(void);\nint fixture_consumer(void) { return fixture_added(); }\n");
+        file_put_contents($root . '/consumer.c', "extern int fixture_base(void);\nint fixture_consumer(void) { return fixture_base() + 1; }\n");
         command(['gcc', '-shared', '-nostdlib', '-fPIC', '-g', '-Wl,-soname,libfixture-base++.so.1', '-Wl,--enable-new-dtags,-rpath,' . $libdir, '-o', BUILD_LIB_PATH . '/libfixture-base++.so.1', $root . '/base.c']);
         command(['gcc', '-shared', '-nostdlib', '-fPIC', '-g', '-Wl,-soname,libfixture-consumer.so.1', '-Wl,--enable-new-dtags,-rpath,' . $libdir, '-o', BUILD_LIB_PATH . '/libfixture-consumer.so.1', $root . '/consumer.c', '-L' . BUILD_LIB_PATH, '-lfixture-base++']);
         foreach (['base', 'consumer'] as $id) {
             $manifest['libraries']['fixture-' . $id]['source_hash'] = hash_file('sha256', $root . '/' . $id . '.c');
         }
+        $manifest['libraries']['fixture-base']['version'] = '1.19';
         file_put_contents(BUILD_ROOT_PATH . '/shared-libraries.json', json_encode($manifest, JSON_THROW_ON_ERROR));
         CreatePackages::run(null, '2', true, false, true, null, BUILD_ROOT_PATH);
     } finally {
@@ -161,23 +163,22 @@ try {
             check(!preg_match('/^libfixture-.*\(\)\(64bit\)$/m', $header), 'Private library advertises a system SONAME capability');
         }
     }
-    check(str_contains($headers['consumer'], 'php-zts-lib-fixture-base'), 'Direct library dependency missing');
-    $manifest = json_decode(file_get_contents(BUILD_ROOT_PATH . '/shared-libraries.json'), true, flags: JSON_THROW_ON_ERROR);
-    $newFloor = staticphp\util\SharedLibraries::load(BUILD_ROOT_PATH)->getPackageVersion('fixture-base', $type);
-    check($newFloor !== $oldFloor && str_contains($newFloor, $type === 'apk' ? '-r2' : '-2'), 'Resolved library revision was not persisted');
-    $requirement = static fn (string $version): string => match ($type) {
-        'deb' => 'php-zts-lib-fixture-base (>= ' . $version . ')',
-        'apk' => 'php-zts-lib-fixture-base>=' . $version,
-        default => 'php-zts-lib-fixture-base >= ' . $version,
-    };
-    check(str_contains($headers['consumer'], $requirement($newFloor)), 'New-symbol consumer permits the older library revision');
-    $soname = staticphp\util\SharedLibraries::load(BUILD_ROOT_PATH)->sonameCapability('libfixture-base++.so.1');
+    $libraries = staticphp\util\SharedLibraries::load(BUILD_ROOT_PATH);
+    $newVersion = $libraries->getPackageVersion('fixture-base', $type);
+    check($newVersion !== $oldVersion && str_contains($newVersion, $type === 'apk' ? '-r2' : '-2'), 'Resolved library revision was not persisted');
+    $soname = $libraries->sonameCapability('libfixture-base++.so.1');
     check($soname === ($type === 'deb' ? 'php-zts-soname-libfixture-2dbase-2b-2b.so.1' : 'php-zts-soname-libfixture-2dbase++.so.1'), 'New SONAME capability contains architecture');
     $legacySoname = str_replace('php-zts-soname-', 'php-zts-soname-' . str_replace('_', '-5f', $architecture) . '-', $soname);
     check(str_contains($headers['base'], $legacySoname), 'Published consumers lost their compatible provider alias');
     check(!str_contains($headers['consumer'], $legacySoname), 'New consumer requires a legacy architecture-qualified capability');
     check(str_contains($headers['base'], $soname), 'Library package omits its actual private SONAME provide');
     check(str_contains($headers['consumer'], $soname), 'Consumer package omits its required private SONAME');
+    check(!str_contains($headers['consumer'], 'php-zts-lib-fixture-base'), 'Consumer package has a concrete library dependency');
+    check(str_contains($oldHeader, $soname) && !str_contains($oldHeader, 'php-zts-lib-fixture-base'), 'Rebuilding changed the native SONAME dependency');
+    if ($type === 'apk') {
+        check(str_contains($headers['base'], "provides = {$soname}={$newVersion}\n"), 'apk cannot automatically select the SONAME provider');
+        check(str_contains($headers['consumer'], "depend = {$soname}\n"), 'APK consumer requires a versioned SONAME');
+    }
     if ($type === 'rpm') {
         $provides = [];
         $requires = [];
@@ -201,7 +202,6 @@ try {
         // Enforce native dependency resolution for the production-generated archives.
         command(['rpm', '--root', $rpmRoot, '-U', '--noscripts', ...$artifacts, ...array_filter($revisionOne, static fn ($file) => str_contains(basename($file), 'php-zts-runtime-layout'))]);
     }
-    check(str_contains($oldHeader, $requirement($oldFloor)), 'Old compatible consumer lost its original library floor');
     check(!str_contains($headers['base'], 'php-zts-lib-fixture-consumer'), 'Dependency incorrectly inherited from another package');
     $consumers = json_decode(file_get_contents(DIST_PATH . '/' . $type . '/shared-library-consumers.json'), true, flags: JSON_THROW_ON_ERROR);
     check($consumers['consumers']['php-zts-lib-fixture-consumer']['libraries'] === ['fixture-base'], 'Incorrect consumer metadata');
@@ -251,39 +251,13 @@ try {
             installApkFixture($root . '/installed-version-' . $index++, $pair, [$name => $expected . '-r1', $name . '-debuginfo' => $expected . '-r1']);
         }
     }
-    $libraries = staticphp\util\SharedLibraries::load(BUILD_ROOT_PATH);
     $base = new staticphp\package\library($libraries, 'fixture-base');
-    $legacyArchive = $root . '/legacy-provider.' . $type;
-    if ($type === 'apk') {
-        $baseArchive = current(array_filter($artifacts, static fn ($file) => str_contains(basename($file), 'fixture-base-') && !str_contains(basename($file), '-debuginfo')));
-        $original = file_get_contents($baseArchive);
-        $config = $base->getFpmConfig();
-        $config['provides_unversioned'] = [$legacySoname];
-        ob_start();
-        try {
-            $createApk->invoke(null, $base, $base->getName(), $base->getVersion(), $architecture, '2', $config, false, false);
-        } finally {
-            ob_end_clean();
-        }
-        copy($baseArchive, $legacyArchive);
-        file_put_contents($baseArchive, $original);
-        preg_match_all('/^provides = (.+)$/m', packageHeader($legacyArchive, $type), $matches);
-        $publishedProvides = $matches[1];
-    } else {
-        command(['fpm', '-s', 'dir', '-t', $type, '-n', $base->getName(), '-v', $base->getVersion(),
-            '--iteration', '2', '--architecture', $architecture, '--provides', $legacySoname,
-            '--depends', 'php-zts-runtime-layout', '-p', $legacyArchive,
-            BUILD_LIB_PATH . '/libfixture-base++.so.1=' . $libraries->getInstallLibdir($type) . '/libfixture-base++.so.1']);
-        $publishedProvides = $type === 'rpm'
-            ? explode("\n", trim(command(['rpm', '-qp', '--qf', "[%{PROVIDENAME}\n]", $legacyArchive])))
-            : array_map('trim', explode(',', command(['dpkg-deb', '-f', $legacyArchive, 'Provides'])));
-    }
-    check(in_array($legacySoname, $publishedProvides, true) && !in_array($soname, $publishedProvides, true), 'Incremental fixture does not reproduce the published provider');
-    $legacyHash = hash_file('sha256', $legacyArchive);
+    $retainedHash = hash_file('sha256', $retainedArchive);
     $inventoryPath = $root . '/published-inventory.json';
     $planPath = $root . '/selected-library.json';
     file_put_contents($inventoryPath, json_encode(['schema' => 1, 'type' => $type, 'php_stream' => '8.4', 'architecture' => $architecture,
-        'inventory' => [['name' => $base->getName(), 'version' => $newFloor, 'architecture' => $architecture, 'provides' => $publishedProvides],
+        'inventory' => [['name' => $base->getName(), 'version' => $oldVersion, 'architecture' => $architecture,
+            'provides' => [$soname, $legacySoname], 'installable_provides' => [$soname, $legacySoname]],
             ['name' => 'php-zts-lib-fixture-consumer', 'version' => $type === 'apk' ? '1.2.3-r2' : '1.2.3-2',
                 'architecture' => $architecture, 'requires' => [str_replace('.so.1', '.so.0', $legacySoname)]]]], JSON_THROW_ON_ERROR));
     file_put_contents($planPath, json_encode(['libraries' => ['fixture-consumer']], JSON_THROW_ON_ERROR));
@@ -313,8 +287,9 @@ try {
     check($newConsumer && str_contains(basename($newConsumer), $type === 'apk' ? '1.2.3-r3' : '1.2.3-3'),
         'Library requiring a retired SONAME must advance exactly one revision');
     $partialHeader = packageHeader($newConsumer, $type);
-    check(str_contains($partialHeader, $legacySoname) && !str_contains($partialHeader, $soname), 'Partial update requires an unpublished SONAME spelling');
-    check(hash_file('sha256', $legacyArchive) === $legacyHash, 'Partial update rewrote the retained provider');
+    check(str_contains($partialHeader, $soname) && !str_contains($partialHeader, $legacySoname), 'Partial update lacks its canonical private SONAME');
+    check(!str_contains($partialHeader, 'php-zts-lib-fixture-base'), 'Partial update introduced a concrete library dependency');
+    check(hash_file('sha256', $retainedArchive) === $retainedHash, 'Partial update rewrote the retained provider');
     $layout = current(array_filter($revisionOne, static fn ($file) => str_contains(basename($file), 'php-zts-runtime-layout')));
     if ($type === 'apk') {
         $members = command(['tar', '--ignore-zeros', '-tf', '-'], command(['gzip', '-dc', $layout]));
@@ -327,19 +302,32 @@ try {
         mkdir($installRoot);
         command(['rpm', '--root', $installRoot, '--initdb']);
         command(['rpm', '--root', $installRoot, '-i', $shellFixture]);
-        command(['rpm', '--root', $installRoot, '-U', '--noscripts', $layout, $legacyArchive]);
+        command(['rpm', '--root', $installRoot, '-U', '--noscripts', $layout, $retainedArchive]);
         command(['rpm', '--root', $installRoot, '-U', '--noscripts', $newConsumer]);
     } elseif ($type === 'apk') {
-        installApkFixture($installRoot, [$layout, $legacyArchive], [$base->getName() => $newFloor]);
-        command(['apk', '--root', $installRoot, '--no-network', '--no-scripts', '--allow-untrusted', '--force-non-repository', '--repositories-file', '/dev/null', 'add', $newConsumer]);
+        $repository = $root . '/retained-repo';
+        $index = $repository . '/' . $architecture;
+        mkdir($index, 0755, true);
+        mkdir($installRoot, 0755, true);
+        foreach ([$layout, $retainedArchive, $newConsumer] as $archive) {
+            $header = packageHeader($archive, $type);
+            preg_match('/^pkgname = (.+)$/m', $header, $name);
+            preg_match('/^pkgver = (.+)$/m', $header, $version);
+            copy($archive, $index . '/' . $name[1] . '-' . $version[1] . '.apk');
+        }
+        command(['apk', 'index', '--allow-untrusted', '-o', $index . '/APKINDEX.tar.gz', ...glob($index . '/*.apk')]);
+        command(['apk', '--root', $installRoot, '--initdb', '--no-network', '--no-scripts', '--allow-untrusted',
+            '--repositories-file', '/dev/null', '--repository', $repository, 'add', 'php-zts-lib-fixture-consumer']);
+        $installed = command(['apk', '--root', $installRoot, 'info', '-v']);
+        check(in_array($base->getName() . '-' . $oldVersion, explode("\n", trim($installed)), true), 'apk did not select the older SONAME provider');
     } elseif (is_executable('/usr/bin/apt-get')) {
         $status = $root . '/installed-status';
         file_put_contents($status, file_get_contents('/var/lib/dpkg/status') . "\n"
-            . command(['dpkg-deb', '-f', $legacyArchive]) . "Status: install ok installed\n\n"
+            . command(['dpkg-deb', '-f', $retainedArchive]) . "Status: install ok installed\n\n"
             . command(['dpkg-deb', '-f', $layout]) . "Status: install ok installed\n\n");
         command(['apt-get', '-s', '-o', 'Dir::State::status=' . $status, '-o', 'Debug::NoLocking=true', 'install', $newConsumer]);
     }
-    echo "Passed {$type} shared library packages, incremental published providers, revision floors and runtime-only library packaging without PHP.\n";
+    echo "Passed {$type} shared library packages, canonical SONAME dependencies and retained older providers.\n";
 } finally {
     $oldTmp === false ? putenv('TMPDIR') : putenv('TMPDIR=' . $oldTmp);
     removeFixture($root);

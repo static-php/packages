@@ -135,7 +135,7 @@ try {
         expect($unresolved->getPackageVersion('top', $type) === $manifest['libraries']['top']['package_versions'][$type], 'Candidate library revision was overwritten');
         $unresolved->setPackageVersion('base', $type, $type === 'apk' ? '1.0-r99' : '1.0-99');
         $resolve->invoke(null);
-        expect($unresolved->getPackageVersion('base', $type) === $version, 'Cached dependency floor was not rebound to the current stream');
+        expect($unresolved->getPackageVersion('base', $type) === $version, 'Cached library revision was not rebound to the current stream');
     }
     $versionProperty = new ReflectionProperty(\staticphp\step\CreatePackages::class, 'versionArch');
     $previousVersion = $versionProperty->getValue(null);
@@ -160,7 +160,7 @@ try {
             $resolve->invoke(null);
             $expected = $selected === [] ? $version : '1.0-r9';
             expect($unresolved->getPackageVersion('base', 'apk') === $expected, 'Library dependency revision came from the wrong PHP stream or replaced an incoming candidate');
-            expect(in_array('php-zts-lib-base>=' . $expected, $unresolved->dependenciesForPackage([], 'apk', null, ['libbase.so.1']), true), 'Generated dependency floor ignored the stream baseline');
+            expect($unresolved->dependenciesForPackage([], 'apk', null, ['libbase.so.1']) === ['php-zts-soname-libbase.so.1'], 'Library revision changed the SONAME dependency');
         }
     }
     $inventoryPath = $temporary . '/native-inventory.json';
@@ -173,18 +173,26 @@ try {
     file_put_contents($planPath, json_encode(['libraries' => ['top']]));
     $unresolved->setPackageVersion('base', 'apk', '1.0-r99');
     $resolve->invoke(null);
-    expect($unresolved->getPackageVersion('base', 'apk') === '1.0-r1', 'Native inventory retained a foreign dependency floor');
-    expect(in_array('php-zts-lib-base>=1.0-r1', $unresolved->dependenciesForPackage([], 'apk', null, ['libbase.so.1']), true), 'Native dependency floor ignored the selected owner inventory');
+    expect($unresolved->getPackageVersion('base', 'apk') === '1.0-r1', 'Native inventory retained a foreign revision');
     $snapshot = json_decode(file_get_contents($inventoryPath), true, flags: JSON_THROW_ON_ERROR);
     $legacyBase = 'php-zts-soname-' . str_replace('_', '-5f', $architecture) . '-libbase.so.1';
     $snapshot['inventory'][0]['provides'] = [$legacyBase];
     $snapshot['inventory'][1]['provides'] = ['php-zts-soname-libbase.so.1'];
     file_put_contents($inventoryPath, json_encode($snapshot, JSON_THROW_ON_ERROR));
     $resolve->invoke(null);
-    expect($unresolved->dependenciesForPackage([], 'apk', null, ['libbase.so.1']) === ['php-zts-lib-base>=1.0-r1', $legacyBase], 'Unchanged provider requires a capability it never published');
+    rejected(static fn () => $unresolved->dependenciesForPackage([], 'apk', null, ['libbase.so.1']), 'does not provide required private SONAME');
     file_put_contents($planPath, json_encode(['libraries' => ['base'], 'publication_retries' => ['base' => []]]));
     $resolve->invoke(null);
-    expect(in_array($legacyBase, $unresolved->dependenciesForPackage([], 'apk', null, ['libbase.so.1']), true), 'Retained publication retry was treated as a newly packaged provider');
+    rejected(static fn () => $unresolved->dependenciesForPackage([], 'apk', null, ['libbase.so.1']), 'does not provide required private SONAME');
+    $snapshot['inventory'][] = ['name' => 'php-zts-lib-base', 'version' => '0.9-r0', 'architecture' => $architecture,
+        'provides' => ['php-zts-soname-libbase.so.1'], 'installable_provides' => []];
+    file_put_contents($inventoryPath, json_encode($snapshot, JSON_THROW_ON_ERROR));
+    $resolve->invoke(null);
+    rejected(static fn () => $unresolved->dependenciesForPackage([], 'apk', null, ['libbase.so.1']), 'does not provide required private SONAME');
+    $snapshot['inventory'][2]['installable_provides'] = ['php-zts-soname-libbase.so.1'];
+    file_put_contents($inventoryPath, json_encode($snapshot, JSON_THROW_ON_ERROR));
+    $resolve->invoke(null);
+    expect($unresolved->dependenciesForPackage([], 'apk', null, ['libbase.so.1']) === ['php-zts-soname-libbase.so.1'], 'Older installable SONAME provider was ignored');
     file_put_contents($planPath, json_encode(['libraries' => ['base']]));
     $resolve->invoke(null);
     expect(in_array('php-zts-soname-libbase.so.1', $unresolved->dependenciesForPackage([], 'apk', null, ['libbase.so.1']), true), 'Newly packaged provider retained a historical requirement');
@@ -202,18 +210,20 @@ try {
     $legacyArchitecture = str_replace('_', '-5f', $architecture);
     $baseProvides = ['php-zts-soname-libbase.so.1', 'php-zts-soname-' . $legacyArchitecture . '-libbase.so.1'];
     expect($libraries->providesForLibrary('base') === $baseProvides, 'Library must provide the short name and the published compatibility alias');
-    expect($libraries->dependenciesForPackage($payload, 'deb') === ['php-zts-lib-top (>= 2.1~rc2-2)', $libraries->sonameCapability('libtop.so.2')], 'Consumer must require its direct owner at the built version');
-    expect($libraries->dependenciesForPackage($payload, 'apk') === ['php-zts-lib-top>=2.1_rc2-r2', $libraries->sonameCapability('libtop.so.2')], 'APK prerelease version not normalized');
-    expect($libraries->dependenciesForPackage($libraries->getPackageFiles('top'), 'rpm', 'top') === ['php-zts-lib-base >= 1.0-2.el8', $libraries->sonameCapability('libbase.so.1')], 'Transitive library dependency missing');
-    expect($libraries->dependenciesForPackage([], 'deb', null, ['libbase.so.1']) === ['php-zts-lib-base (>= 1.0-2)', $libraries->sonameCapability('libbase.so.1')], 'Declared dlopen dependencies missing');
+    expect($libraries->dependenciesForPackage($payload, 'deb') === ['php-zts-soname-libtop.so.2'], 'DEB consumer must require only the direct SONAME');
+    expect($libraries->dependenciesForPackage($payload, 'apk') === ['php-zts-soname-libtop.so.2'], 'APK consumer must require only the direct SONAME');
+    expect($libraries->dependenciesForPackage($libraries->getPackageFiles('top'), 'rpm', 'top') === ['php-zts-soname-libbase.so.1'], 'Transitive library SONAME dependency missing');
+    expect($libraries->dependenciesForPackage([], 'deb', null, ['libbase.so.1']) === ['php-zts-soname-libbase.so.1'], 'Declared dlopen SONAME dependency missing');
     foreach (['rpm', 'deb', 'apk'] as $type) {
         $canonical = $libraries->sonameCapability('libbase.so.1', $type);
         $legacy = 'php-zts-soname-' . $legacyArchitecture . '-libbase.so.1';
-        foreach ([[$legacy], [$canonical], [$legacy, $canonical]] as $provides) {
+        foreach ([[$canonical], [$legacy, $canonical]] as $provides) {
             $libraries->setPublishedProvides('base', $type, $provides);
             $dependency = $libraries->dependenciesForPackage($libraries->getPackageFiles('top'), $type, 'top');
-            expect($dependency[1] === (in_array($canonical, $provides, true) ? $canonical : $legacy), 'Dependency ignored actual ' . $type . ' provider metadata');
+            expect($dependency === [$canonical], 'Dependency used a noncanonical ' . $type . ' capability');
         }
+        $libraries->setPublishedProvides('base', $type, [$legacy]);
+        rejected(static fn () => $libraries->dependenciesForPackage([], $type, null, ['libbase.so.1']), 'does not provide required private SONAME');
         $libraries->setPublishedProvides('base', $type, ['php-zts-soname-libbase.so.2', 'libbase.so.1']);
         rejected(static fn () => $libraries->dependenciesForPackage([], $type, null, ['libbase.so.1']), 'does not provide required private SONAME');
         $libraries->setPublishedProvides('base', $type, null);
@@ -277,7 +287,7 @@ try {
     unset($bad['libraries']['top']['package_versions']);
     $save($bad);
     $unresolved = SharedLibraries::load($temporary);
-    rejected(static fn () => $unresolved->dependenciesForPackage($payload, 'deb'), 'Missing resolved deb package version');
+    expect($unresolved->dependenciesForPackage($payload, 'deb') === ['php-zts-soname-libtop.so.2'], 'Consumer dependency requires a resolved package revision');
     $save($manifest);
     rejected(static fn () => SharedLibraries::load($temporary, true, '/usr/lib64/php-zts/lib'), 'expected');
     rejected(static fn () => $libraries->dependenciesForPackage([], 'rpm', null, ['missing']), 'Unknown declared');
@@ -343,7 +353,7 @@ try {
     rejected(static fn () => $libraries->dependenciesForPackage([$temporary . '/staging-runpath' => '/usr/bin/staging-runpath'], 'deb'), 'Unexpected runtime search path');
     unlink($temporary . '/shared-libraries.json');
     expect(SharedLibraries::load($temporary, false) === null, 'Optional absent manifest must preserve static mode');
-    echo "Passed shared-library ownership, ELF dependency, native version floors, payload, and path checks.\n";
+    echo "Passed shared-library ownership, ELF SONAME dependencies, payload, and path checks.\n";
 } finally {
     removeTree($temporary);
 }

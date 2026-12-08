@@ -421,6 +421,7 @@ def scope_abi_consumers(plan, snapshot, stream, requested=()):
     compare = lru_cache(maxsize=None)(planner['native_compare'])
     normalize = lambda arch: {'amd64': 'x86_64', 'arm64': 'aarch64'}.get(arch, arch)
     latest = {}
+    native_packages = []
     def version(package):
         value = package.get('version', '')
         return str(package.get('epoch', '0')) + ':' + value if plan['type'] == 'rpm' and ':' not in value else value
@@ -429,12 +430,13 @@ def scope_abi_consumers(plan, snapshot, stream, requested=()):
         if (arch not in ('all', 'noarch') and normalize(arch) != normalize(snapshot['architecture'])
                 or package['name'].endswith(('-debuginfo', '-dbgsym'))):
             continue
+        native_packages.append(package)
         previous = latest.get(package['name'])
         if previous is None or version(package) != version(previous) and compare(plan['type'], version(package), version(previous)) > 0:
             latest[package['name']] = package
     libraries = set(plan.get('libraries', []))
-    owners = {'php-zts-lib-' + library: library for library in libraries}
-    dependencies = {name: sorted({owners[item] for item in package.get('requires', []) if item in owners})
+    owners = planner['native_library_owners'](native_packages, libraries)
+    dependencies = {name: sorted({owner for item in package.get('requires', []) for owner in owners.get(item, ())})
                     for name, package in latest.items()
                     if not name.startswith('php-zts-lib-') and name != 'php-zts-runtime-layout'}
     previous = next((baseline['stream_libraries'][stream] for baseline in plan.get('baseline_states', [])
