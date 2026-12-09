@@ -1,0 +1,20 @@
+[
+    ["82", "x86_64", "frankenphp-debuginfo", "1.13.5p82.35-r2", "Q1LcvQ+97n2EdUWDgnJ3UqzFcs8Eo=", "cc4be10308029df74d16ddcd1a56b997679a09213d97f99f25c9eb83deb2cdcb"],
+    ["82", "x86_64", "php-zts-cli", "8.2.35-r3", "Q1hNnsF8N8a4JOHgG7oNZDNmkgoB4=", "d7cc79a38bb2d2edd4fe9e17ce614be62539d2ed98802b6acc3a2e2f686df8de"],
+    ["83", "aarch64", "frankenphp-debuginfo", "1.13.5p83.36-r1", "Q15NgmPTFYE7rrym4JEKQgUPmf4z4=", "85d50dc674ba2fff34651f3f45d59879cbb226ba41fd3a3d2fa6f874c598cbf1"],
+    ["83", "aarch64", "php-zts-cli", "8.3.36-r3", "Q1baBLPZz7V6/uGe3OCCDFiK2lzvY=", "ede0c56be70d7c26165111953a69971a894085106278de5c40baef6e05471a78"],
+    ["83", "x86_64", "frankenphp-debuginfo", "1.13.5p83.36-r1", "Q1ob3o+zAV/wUTnpHu+uU8o7lu5cU=", "ee1504bb83029b4e5512f3c491b59c132e7a3ea42068c9b5ab15545adfc26f0c"],
+    ["83", "x86_64", "php-zts-cli", "8.3.36-r3", "Q11knSuDxWPeGS1+xiwR5OrG5qPRk=", "b7dd1719401be0582f83990de3d7ae33c45913f2178d4f58d170f33da92628c3"],
+    ["84", "aarch64", "frankenphp-debuginfo", "1.13.5p84.27-r1", "Q1DDWshiVjojfHwvnuc3hUqrhq/BM=", "d232b253646e94c8e3776d2157101b736740c34f8f1a4dee27eabd97f97d2cdb"],
+    ["84", "aarch64", "php-zts-cli", "8.4.27-r3", "Q12s44t54c5HRyOkQeopLboDn6wMA=", "2b6c2cf8a999e3f21976d79d8590875b73c3b532280467b09835bc9a09f1b6c1"],
+    ["84", "x86_64", "frankenphp-debuginfo", "1.13.5p84.27-r1", "Q1uatPrjNYtPsao5/0YwmvViLtO2o=", "755766343c208a582e3cbcc6048fee0e0621c474b92f02432c4e273b3cc67039"],
+    ["84", "x86_64", "php-zts-cli", "8.4.27-r3", "Q1/xlVg3HhNYb6B4wAG2B0LJbEKoY=", "606173ea93f08a87f22733e9418d87017f8637c4da0a141d5edab97e4f52ef0c"],
+    ["85", "aarch64", "frankenphp-debuginfo", "1.13.5p85.12-r1", "Q1JS0UUnXiNZOJKJsbFv/0gvMOSp0=", "d1c1dee35280a2c353d68c24e820880a5f8b2cf24587615c1263534785f3d7f1"],
+    ["85", "aarch64", "php-zts-cli", "8.5.12-r3", "Q122vFyu+xu6C6Lbt85Q0pxHS1D7I=", "5f6f1d6e78d4b16b9d6ad6a73eeba40e91ab51959381ece7f59fbb6258d354d6"],
+    ["85", "x86_64", "frankenphp-debuginfo", "1.13.5p85.12-r1", "Q1vbrNvobQTjwzZdGZgZKKnx8Cy8k=", "d2291e3b13b00971373a6242fc741497c88453bacddc447599f38d55742fb77c"],
+    ["85", "x86_64", "php-zts-cli", "8.5.12-r3", "Q1XiDNJqrxVDmbuSOIxcuYcvg4rKU=", "e1a40d8a50fd434bac3fb5e79258cd590e2df15e3f5302581081e5b148e6855a"],
+    ["86", "aarch64", "frankenphp-debuginfo", "1.13.5p86.0_rc5-r1", "Q1XcRbdPObzne/pr8eKlxfI78AVbc=", "c8f66585a5a8efdab243d0bb5971da47ac6501f63ffb463a49c1f2876206a341"],
+    ["86", "aarch64", "php-zts-cli", "8.6.0_rc5-r1", "Q176pSKpSqhJSKsuv/ZyWXA1KwYi4=", "7905859da0d9eb463e7366170e3abe21ff9b71a0b4adcba6bc8493e5201f8473"],
+    ["86", "x86_64", "frankenphp-debuginfo", "1.13.5p86.0_rc5-r1", "Q1thbO1kianZA0+s2PsS9v9f1GO2A=", "7bd9bf64f4217a4a946f85571a45d1c9b1f1b493edb21100cdb3a41953e5c84d"],
+    ["86", "x86_64", "php-zts-cli", "8.6.0_rc5-r1", "Q1mTZ0Lu4No9ZjfwyOf8DkjbZmJJE=", "0923d36a1a7a927cd8556f2518fb255217ebeecfc0563331e05d64054593cbbc"]
+]
