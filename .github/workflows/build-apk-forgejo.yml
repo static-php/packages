@@ -293,9 +293,8 @@ jobs:
                     PHP_VERSIONS: ${{ inputs.php_versions }}
                 run: |
                     set -euo pipefail
-                    succeeded=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --paginate \
-                        --jq '.jobs[] | select(.conclusion == "success" and (.name | test("^Build libs shared \\("))) | .name' \
-                        | sed -E 's/^Build libs shared \(([^)]+)\)$/\1/' | sort -u)
+                    succeeded=$(python3 .github/actions/shared-libraries/publication.py successful-jobs \
+                        | sed -nE 's/^Build libs shared \(([^)]+)\)$/\1/p' | sort -u)
                     python3 .github/actions/shared-libraries/workflow.py matrix --plans plans \
                         --php-versions "$PHP_VERSIONS" --succeeded "$succeeded" >> "$GITHUB_OUTPUT"
 

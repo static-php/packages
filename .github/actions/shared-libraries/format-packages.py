@@ -7,12 +7,12 @@ from pathlib import Path
 import re
 import sys
 
-from publication import api, download_plans, inspect_run
+from publication import api, download_plans, inspect_run, run_jobs, successful_job_names
 from workflow import STREAMS, csv, emit, image_digest, matrix, tls_checks
 
 
 def select(state, plans, jobs, kind, streams, architectures=('x86_64', 'arm64'), reuse_libraries=True):
-    successful = {job['name'].split(' / ')[-1] for job in jobs if job.get('conclusion') == 'success'}
+    successful = set(successful_job_names(jobs))
     sdks = {match[2] for name in successful if (match := re.fullmatch(r'(Build libs shared|Repackage libraries) \(([^)]+)\)', name))}
     payloads = {(match[2], match[3]) for name in successful if (match := re.fullmatch(r'(Build|Reuse) payload \(([^ ]+) php([^)]+)\)', name))}
     consumers, targets = matrix(plans, streams, sdks)
@@ -69,7 +69,7 @@ def main():
     state = inspect_run(run, artifacts, repository, os.environ['DEFAULT_BRANCH'], kind)
     plans = Path('plans')
     download_plans(repository, run_id, plans)
-    jobs = [job for page in api(endpoint + '/jobs?per_page=100', True) for job in page['jobs']]
+    jobs = run_jobs(repository, run_id)
     architectures = csv(os.environ.get('ARCHITECTURES', ''), ['x86_64', 'arm64'])
     if not architectures or set(architectures) - {'x86_64', 'arm64'}:
         raise RuntimeError('Unsupported packaging architecture')

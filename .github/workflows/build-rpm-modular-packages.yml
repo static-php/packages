@@ -439,9 +439,8 @@ jobs:
                     FORMATS: ${{ inputs.formats || 'rpm,deb' }}
                 run: |
                     set -euo pipefail
-                    succeeded=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --paginate \
-                        --jq '.jobs[] | select(.conclusion == "success") | .name | split(" / ") | last | select(test("^(Build libs shared|Repackage libraries) \\("))' \
-                        | sed -E 's/^(Build libs shared|Repackage libraries) \(([^)]+)\)$/\2/' | sort -u)
+                    succeeded=$(python3 .github/actions/shared-libraries/publication.py successful-jobs \
+                        | sed -nE 's/^(Build libs shared|Repackage libraries) \(([^)]+)\)$/\2/p' | sort -u)
                     python3 .github/actions/shared-libraries/workflow.py matrix --plans plans \
                         --php-versions "$PHP_VERSIONS" --formats "$FORMATS" --succeeded "$succeeded" >> "$GITHUB_OUTPUT"
 

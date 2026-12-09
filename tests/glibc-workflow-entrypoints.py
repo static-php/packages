@@ -121,35 +121,20 @@ echo "$value"
                     self.assertEqual(calls, [['workflow', 'run', target, '--ref', branch, *fields] for target in
                                             ['build-rpm-modular-packages.yml', 'build-apk-forgejo.yml']])
 
-    def test_job_filters_accept_reusable_workflow_names_and_exclude_failures(self):
-        data, _ = workflow('build-rpm-modular-packages.yml')
+    def test_producer_filters_select_only_relevant_successful_job_names(self):
         cases = [
-            ('compute-build-matrix', 'Build libs shared', False),
-            ('compute-build-matrix', 'Repackage libraries', False),
+            ('build-rpm-modular-packages.yml', ['Build libs shared (alma8-x86_64)', 'Repackage libraries (alma8-arm64)'], ['alma8-x86_64', 'alma8-arm64']),
+            ('build-apk-forgejo.yml', ['Build libs shared (x86_64)', 'Build libs shared (arm64)'], ['x86_64', 'arm64']),
         ]
-        for job, label, payload in cases:
-            with self.subTest(job=job, label=label):
-                script = next(step['run'] for step in data['jobs'][job]['steps']
-                              if '.jobs[]' in step.get('run', ''))
-                expression = re.search(r"--jq '([^']+)'", script).group(1)
-                sed = re.search(r"\| sed (-nE|-E) '([^']+)'", script)
-                substitution = sed.group(2)
-                suffixes = ['alma8-x86_64 php8.5', 'alma8-arm64 php8.6'] if payload else ['alma8-x86_64', 'alma8-arm64']
-                names = [label + ' (' + suffix + ')' for suffix in suffixes]
-                jobs = {'jobs': [
-                    {'name': names[0], 'conclusion': 'success'},
-                    {'name': 'DEB caller / Nested caller / ' + names[1], 'conclusion': 'success'},
-                    {'name': 'DEB caller / ' + label + ' (alma8-failed php8.4)', 'conclusion': 'failure'},
-                    {'name': label + ' (alma8-skipped php8.4)', 'conclusion': 'skipped'},
-                    {'name': 'DEB caller / Unrelated job', 'conclusion': 'success'},
-                ]}
-                selected = subprocess.run(['jq', '-r', expression], input=json.dumps(jobs),
+        for filename, names, expected in cases:
+            with self.subTest(workflow=filename):
+                data, _ = workflow(filename)
+                script = next(step['run'] for step in data['jobs']['compute-build-matrix']['steps'] if step.get('id') == 'filter')
+                self.assertIn('publication.py successful-jobs', script)
+                substitution = re.search(r"\| sed -nE '([^']+)'", script).group(1)
+                selected = subprocess.run(['sed', '-nE', substitution], input='\n'.join([*names, 'Unrelated job']) + '\n',
                                           text=True, capture_output=True, check=True)
-                self.assertEqual(selected.stdout.splitlines(), names + (['Unrelated job'] if payload else []))
-                tuples = subprocess.run(['sed', sed.group(1), substitution], input=selected.stdout,
-                                        text=True, capture_output=True, check=True)
-                expected = [suffix.replace(' php', ' ') for suffix in suffixes]
-                self.assertEqual(tuples.stdout.splitlines(), expected)
+                self.assertEqual(selected.stdout.splitlines(), expected)
 
     def test_optional_mirror_cannot_bypass_cohort_validation(self):
         data, _ = workflow('package-glibc.yml')

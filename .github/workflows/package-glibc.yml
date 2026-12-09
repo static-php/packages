@@ -176,6 +176,10 @@ jobs:
             publish-matrix: ${{ steps.filter.outputs.publish-matrix }}
             publish-any: ${{ steps.filter.outputs.publish-any }}
         steps:
+            -   name: Checkout code
+                uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+                with:
+                    persist-credentials: false
             -   name: Filter successful native library jobs
                 id: filter
                 env:
@@ -183,8 +187,7 @@ jobs:
                     PACKAGES_MATRIX: ${{ needs.prepare.outputs.packages-matrix }}
                     PUBLISH_MATRIX: ${{ needs.prepare.outputs.publish-matrix }}
                 run: |
-                    gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --paginate \
-                        --jq '.jobs[] | select(.conclusion == "success") | .name | split(" / ") | last' > successful-jobs
+                    python3 .github/actions/shared-libraries/publication.py successful-jobs > successful-jobs
                     python3 - <<'PY' >> "$GITHUB_OUTPUT"
                     import json, os, re
                     from pathlib import Path

@@ -222,6 +222,15 @@ def api(path, paginate=False):
     return pages
 
 
+def run_jobs(repository, run_id):
+    endpoint = f'repos/{repository}/actions/runs/{run_id}/jobs?per_page=100'
+    return [job for page in api(endpoint, paginate=True) for job in page['jobs']]
+
+
+def successful_job_names(jobs):
+    return [job['name'].rsplit(' / ', 1)[-1] for job in jobs if job.get('conclusion') == 'success']
+
+
 def download_plans(repository, run_id, destination):
     destination = Path(destination)
     if destination.exists() and any(destination.iterdir()):
@@ -337,6 +346,7 @@ def main():
     publish.add_argument('--php-streams', default=os.environ.get('PUBLISH_PHP_VERSIONS', ''))
     artifacts = sub.add_parser('artifact-ids')
     artifacts.add_argument('--run-id', required=True)
+    sub.add_parser('successful-jobs')
     args = parser.parse_args()
     if args.command == 'prepare':
         if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', args.repository or ''):
@@ -355,6 +365,9 @@ def main():
     elif args.command == 'publish-available':
         if not publish_available(Path('cohort'), os.environ['TYPE'], os.environ['TARGET'], args.php, args.php_streams):
             raise SystemExit(1)
+    elif args.command == 'successful-jobs':
+        for name in successful_job_names(run_jobs(os.environ['GITHUB_REPOSITORY'], os.environ['GITHUB_RUN_ID'])):
+            print(name)
     else:
         verify_target(args.directory, *(os.environ[name] for name in ['TYPE', 'TARGET', 'MATRIX_ARCH', 'IMAGE', 'SOURCE_RUN_ID']))
 
