@@ -170,6 +170,7 @@ jobs:
         runs-on: ubuntu-24.04
         permissions:
             actions: read
+            contents: read
         outputs:
             packages-matrix: ${{ steps.filter.outputs.packages-matrix }}
             packages-any: ${{ steps.filter.outputs.packages-any }}

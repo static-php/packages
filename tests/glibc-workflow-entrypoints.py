@@ -135,6 +135,10 @@ echo "$value"
                 selected = subprocess.run(['sed', '-nE', substitution], input='\n'.join([*names, 'Unrelated job']) + '\n',
                                           text=True, capture_output=True, check=True)
                 self.assertEqual(selected.stdout.splitlines(), expected)
+        native, _ = workflow('package-glibc.yml')
+        ready = native['jobs']['ready']
+        self.assertEqual(ready['permissions'], {'actions': 'read', 'contents': 'read'})
+        self.assertIn('publication.py successful-jobs', next(step['run'] for step in ready['steps'] if step.get('id') == 'filter'))
 
     def test_optional_mirror_cannot_bypass_cohort_validation(self):
         data, _ = workflow('package-glibc.yml')
