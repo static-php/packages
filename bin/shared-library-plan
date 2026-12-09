@@ -294,6 +294,22 @@ def consumer_names(value, stream):
     return set(value.get('consumers', {}).get(stream, [])) | set(value.get('consumer_dependencies', {}).get(stream, {}))
 
 
+def abi_consumer_component(value, stream, name):
+    component = value.get('consumer_components', {}).get(stream, {}).get(name)
+    if component is not None:
+        return component
+    if re.fullmatch(r'frankenphp(?:\d+(?:\.\d+)?)?', name):
+        return 'frankenphp'
+    if not name.startswith('php-zts-'):
+        return None
+    component = name.removeprefix('php-zts-')
+    template = ROOT.parent / 'config/templates/craft.yml.twig'
+    match = re.search(r"set\s+base_shared_str\s*=\s*['\"]([^'\"]*)['\"]", template.read_text()) if template.is_file() else None
+    if match:
+        component = next((item for item in match[1].split(',') if item.replace('_', '-') == component.replace('_', '-')), component)
+    return component
+
+
 def abi_consumers(value, roots, candidate=None):
     result = {}
     for stream in STREAMS:
@@ -340,23 +356,12 @@ def abi_consumers(value, roots, candidate=None):
         if missing or inventory_missing:
             continue
         for name in affected:
-            component = value.get('consumer_components', {}).get(stream, {}).get(name)
-            if component is not None:
-                result[stream]['packages'].append(component)
-                continue
-            if re.fullmatch(r'frankenphp(?:\d+(?:\.\d+)?)?', name):
-                result[stream]['packages'].append('frankenphp')
-                continue
-            if not name.startswith('php-zts-'):
+            component = abi_consumer_component(value, stream, name)
+            if component is None:
                 result[stream]['full'] = True
                 result[stream]['consumers'] = sorted(names)
                 result[stream]['packages'] = []
                 break
-            component = name.removeprefix('php-zts-')
-            template = ROOT.parent / 'config/templates/craft.yml.twig'
-            match = re.search(r"set\s+base_shared_str\s*=\s*['\"]([^'\"]*)['\"]", template.read_text()) if template.is_file() else None
-            if match:
-                component = next((item for item in match[1].split(',') if item.replace('_', '-') == component.replace('_', '-')), component)
             result[stream]['packages'].append(component)
     return result
 

@@ -410,11 +410,13 @@ def classify():
 
 def scope_abi_consumers(plan, snapshot, stream, requested=()):
     abi = plan.get('abi_consumer_requests', {}).get(stream)
+    candidates = plan.get('expected_libraries', {})
     inventory = snapshot.get('inventory', snapshot.get('published_packages'))
-    if (abi is None or snapshot.get('error') or inventory is None or abi.get('full')
+    if ((abi is None and not candidates) or (abi is not None and abi.get('full'))
+            or snapshot.get('error') or inventory is None
             or snapshot.get('type') != plan.get('type') or snapshot.get('php_stream') != stream):
         return False
-    consumers, components = abi.get('consumers', []), abi.get('packages', [])
+    consumers, components = (abi or {}).get('consumers', []), (abi or {}).get('packages', [])
     if len(consumers) != len(components):
         return False
     planner = runpy.run_path(str(ROOT / 'bin/shared-library-plan'))
@@ -431,14 +433,15 @@ def scope_abi_consumers(plan, snapshot, stream, requested=()):
                 or package['name'].endswith(('-debuginfo', '-dbgsym'))):
             continue
         native_packages.append(package)
+        if package['name'].startswith('php-zts-lib-') or package['name'] == 'php-zts-runtime-layout':
+            continue
         previous = latest.get(package['name'])
         if previous is None or version(package) != version(previous) and compare(plan['type'], version(package), version(previous)) > 0:
             latest[package['name']] = package
     libraries = set(plan.get('libraries', []))
     owners = planner['native_library_owners'](native_packages, libraries)
     dependencies = {name: sorted({owner for item in package.get('requires', []) for owner in owners.get(item, ())})
-                    for name, package in latest.items()
-                    if not name.startswith('php-zts-lib-') and name != 'php-zts-runtime-layout'}
+                    for name, package in latest.items()}
     previous = next((baseline['stream_libraries'][stream] for baseline in plan.get('baseline_states', [])
                      if stream in baseline.get('stream_libraries', {})), None)
     if plan['type'] == 'rpm' and previous is None:
@@ -448,16 +451,45 @@ def scope_abi_consumers(plan, snapshot, stream, requested=()):
         'stream_libraries': {stream: previous} if previous is not None else {},
         'consumers': {stream: list(dependencies)}, 'consumer_dependencies': {stream: dependencies},
         'consumer_inventory_complete': True}
-    native = planner['abi_consumers'](metadata, set(plan.get('abi_rebuild_roots', libraries)),
-        {'libraries': plan.get('expected_libraries', {})} if previous is not None else None)[stream]
-    if native['full']:
-        raise RuntimeError('Cannot map native ABI consumers for PHP ' + stream)
     # Retain a baseline selection only where native SONAME evidence is unavailable.
     pairs = {name: component for name, component in zip(consumers, components) if name in latest
              and (previous is None or not planner['required_soname_capabilities'](metadata, stream, name))}
-    pairs.update(zip(native['consumers'], native['packages']))
+    if abi is not None:
+        native = planner['abi_consumers'](metadata, set(plan.get('abi_rebuild_roots', libraries)),
+            {'libraries': candidates} if previous is not None else None)[stream]
+        if native['full']:
+            raise RuntimeError('Cannot map native ABI consumers for PHP ' + stream)
+        pairs.update(zip(native['consumers'], native['packages']))
+
+    # A previous publication can leave older consumers behind even when the
+    # newest published library and the current SDK have identical SONAMEs.
+    drift_roots = set()
+    if previous is not None and candidates:
+        provided = {capability for entry in candidates.values() for soname in planner['soname_files'](entry)
+                    for capability in planner['soname_capabilities'](soname, metadata['architecture'])}
+        for name in dependencies:
+            required = planner['required_soname_capabilities'](metadata, stream, name) or set()
+            for capability in required - provided:
+                providers = owners.get(capability, set())
+                if providers and providers <= candidates.keys():
+                    component = planner['abi_consumer_component'](metadata, stream, name)
+                    if component is None:
+                        raise RuntimeError('Cannot map native ABI consumer for PHP ' + stream + ': ' + name)
+                    pairs[name] = component
+                    drift_roots.update(providers)
+    new_abi = abi is None
+    if new_abi:
+        if not pairs:
+            return False
+        abi = {'full': False, 'consumers': [], 'packages': [], 'missing_metadata': []}
+        plan.setdefault('abi_consumer_requests', {})[stream] = abi
     before = json.dumps([abi, plan['php_requests'][stream], plan.get('expected_consumers', {}).get(stream),
-                         plan.get('published_consumers', {}).get(stream), plan.get('abi_core_rebuild_streams', [])], sort_keys=True)
+                         plan.get('published_consumers', {}).get(stream), plan.get('abi_core_rebuild_streams', []),
+                         plan.get('abi_break'), plan.get('abi_rebuild_roots', [])], sort_keys=True)
+    if drift_roots:
+        plan['abi_break'] = True
+        plan['abi_rebuild_roots'] = sorted(set(plan.get('abi_rebuild_roots', [])) | drift_roots)
+        plan.setdefault('expected_consumers', {}).setdefault(stream, [])
     removed = set(components) - set(pairs.values()) - set(requested)
     request = plan['php_requests'][stream]
     for field in ('packages', 'compile_packages'):
@@ -478,8 +510,9 @@ def scope_abi_consumers(plan, snapshot, stream, requested=()):
     if stream in plan.get('expected_consumers', {}):
         plan['expected_consumers'][stream] = sorted((set(plan['expected_consumers'][stream]) - set(consumers)) | set(pairs))
     plan.setdefault('published_consumers', {})[stream] = {name: version(latest[name]) for name in pairs if latest[name].get('version')}
-    changed = before != json.dumps([abi, request, plan.get('expected_consumers', {}).get(stream),
-                                    plan['published_consumers'][stream], plan.get('abi_core_rebuild_streams', [])], sort_keys=True)
+    changed = new_abi or before != json.dumps([abi, request, plan.get('expected_consumers', {}).get(stream),
+                                              plan['published_consumers'][stream], plan.get('abi_core_rebuild_streams', []),
+                                              plan.get('abi_break'), plan.get('abi_rebuild_roots', [])], sort_keys=True)
     if changed:
         print('PHP ' + stream + ' ABI consumers from native inventory: ' + ', '.join(abi['consumers']), flush=True)
     return changed
@@ -501,7 +534,7 @@ def capture_native_inventories():
                    if (request.get('full') or request.get('packages'))
                    and (stream in wanted or plan.get('abi_break'))]
         streams = sorted(set(streams) | set(plan.get('library_streams', [])))
-        if kind == 'rpm' and plan.get('abi_break'):
+        if kind == 'rpm' and (plan.get('abi_break') or plan.get('libraries')):
             streams = list(STREAMS)
         if not streams and plan.get('libraries'):
             streams = ['8.5']

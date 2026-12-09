@@ -354,6 +354,48 @@ class Pipeline(unittest.TestCase):
             common = glibc.read(stage / 'common/shared-library-plan.json')
             self.assertEqual(common['php_requests']['8.2']['compile_packages'], ['grpc'])
 
+    def test_rpm_library_revision_recovers_a_consumer_of_a_retained_soname(self):
+        freezer = glibc.runpy.run_path(str(ROOT / 'bin/freeze-migration-baseline.py'))
+        run_path = glibc.runpy.run_path
+        old = 'php-zts-soname-libgrpc.so.58'
+        current = 'php-zts-soname-libgrpc.so.59'
+        library = {'elf': {'lib/libgrpc.so.59': {'soname': 'libgrpc.so.59'}}}
+        captured = []
+
+        def snapshot(args):
+            captured.append(args.php)
+            return {'type': args.type, 'php_stream': args.php, 'architecture': args.arch, 'inventory': [
+                {'name': 'php-zts-lib-grpc', 'version': '1.85.4-1', 'provides': [old]},
+                {'name': 'php-zts-lib-grpc', 'version': '1.86.0-1', 'provides': [current]},
+                {'name': 'php-zts-grpc', 'version': '1.85.4_85-1', 'requires': [old if args.php == '8.5' else current]},
+                {'name': 'php-zts-cli', 'version': '8.5.0-1', 'requires': [current]},
+                {'name': 'php-zts-curl', 'version': '8.5.0-1', 'architecture': 'aarch64', 'requires': [old]},
+            ]}
+
+        freezer['snapshot_inventory'] = snapshot
+        with tempfile.TemporaryDirectory() as directory:
+            stage = Path(directory)
+            plan = {'type': 'rpm', 'abi_break': False, 'libraries': ['grpc'], 'abi_rebuild_roots': [],
+                'expected_libraries': {'grpc': library}, 'baseline_states': [{'libraries': {'grpc': library}}],
+                'php_requests': {s: {'full': False, 'packages': [], 'compile': False} for s in glibc.STREAMS}}
+            glibc.write(stage / 'rpm/shared-library-plan.json', plan)
+            glibc.write(stage / 'deb/shared-library-plan.json', {'php_requests': {}})
+            with patch.object(glibc, 'STAGE', stage), patch.object(glibc.runpy, 'run_path',
+                    side_effect=lambda path: freezer if str(path).endswith('freeze-migration-baseline.py') else run_path(path)), \
+                    patch.dict(os.environ, TYPE='rpm', MATRIX_ARCH='x86_64', PHP_VERSIONS='8.6', PACKAGES=''):
+                glibc.capture_native_inventories()
+            self.assertEqual(captured, list(glibc.STREAMS))
+            actual = glibc.read(stage / 'rpm/shared-library-plan.json')
+            self.assertTrue(actual['abi_break'])
+            self.assertEqual(actual['abi_rebuild_roots'], ['grpc'])
+            self.assertEqual(actual['expected_consumers'], {'8.5': ['php-zts-grpc']})
+            self.assertEqual(actual['published_consumers'], {'8.5': {'php-zts-grpc': '0:1.85.4_85-1'}})
+            common = glibc.read(stage / 'common/shared-library-plan.json')
+            self.assertEqual(common['php_requests']['8.5']['compile_packages'], ['grpc'])
+            self.assertEqual([s for s, req in common['php_requests'].items() if req['packages']], ['8.5'])
+            retained = glibc.read(stage / 'common/rpm/native-inventories/8.5.json')
+            self.assertFalse(glibc.scope_abi_consumers(actual, retained, '8.5'))
+
     def test_host_extraction_preserves_recorded_payload_asset_modes(self):
         import yaml
         data = yaml.safe_load((ROOT / '.github/workflows/package-glibc.yml').read_text())
