@@ -57,6 +57,18 @@ try {
         }
     }
     $runtime->setValue(null, ['8.3.36', 'x86_64']);
+    $snapshot('rpm', 'x86_64', [
+        ['name' => 'php-zts-grpc', 'version' => '1.86.0_83-1', 'architecture' => 'x86_64'],
+        ['name' => 'php-zts-grpc-debuginfo', 'version' => '1.86.0_83-2', 'architecture' => 'x86_64'],
+        ['name' => 'php-zts-grpc', 'version' => '1.86.0_83-9', 'architecture' => 'aarch64'],
+        ['name' => 'php-zts-runtime-layout', 'version' => '3-3', 'architecture' => 'noarch'],
+    ]);
+    $cache->setValue(null, ['https://example.com/x86_64/el8/' => [200, 'php-zts-runtime-layout-3-1.noarch.rpm']]);
+    if (CreatePackages::getRemoteNextIteration('php-zts-grpc', '1.86.0_83', 'x86_64', 'rpm') !== 2
+        || CreatePackages::getRemoteNextIteration('php-zts-grpc-debuginfo', '1.86.0_83', 'x86_64', 'rpm') !== 3
+        || CreatePackages::getRemoteNextIteration('php-zts-runtime-layout', '3', 'noarch', 'rpm') !== 4) {
+        throw new RuntimeException('Automatic RPM bumps should use the captured native inventory');
+    }
     echo "Passed native package naming and shared EL8 RPM revision lookup.\n";
 
     $baseline = $directory . '/baseline.json';

@@ -570,6 +570,8 @@ class Pipeline(unittest.TestCase):
                 glibc.write(stage / 'payload-provenance.json', {'php_stream': '8.5', 'source_run_id': '42',
                     'producer_image': 'producer', 'format_plan_sha256': {kind: hashlib.sha256(plan.read_bytes()).hexdigest()}})
                 glibc.write(stage / kind / 'shared-libraries.json', {'libraries': {'libaom': {}}})
+                snapshot = stage / kind / 'native-inventories/8.5.json'
+                glibc.write(snapshot, {'type': kind, 'architecture': 'x86_64', 'inventory': []})
                 glibc.write(payload / 'build-payload.json', {'packaging_selection': {'packages': ['ssh2'], 'libraries': []}})
                 dist = root / 'dist' / kind
                 dist.mkdir(parents=True)
@@ -579,6 +581,7 @@ class Pipeline(unittest.TestCase):
                 layout.write_bytes(b'prebuilt layout')
                 def run(arguments, **kwargs):
                     if arguments[:3] == ['php', 'bin/spp', 'package']:
+                        self.assertEqual(kwargs['env']['SPP_NATIVE_INVENTORY'], str(snapshot))
                         output = Path(kwargs['env']['SPP_DIST_PATH']) / kind
                         self.assertEqual((output / layout.name).read_bytes(), b'prebuilt layout')
                         self.assertFalse((output / library.name).exists())

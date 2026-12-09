@@ -2532,7 +2532,7 @@ class CreatePackages
 
     public static function getRemoteNextIteration(string $name, string $version, string $architecture, string $packageType): int
     {
-        if ($packageType === 'rpm') {
+        if ($packageType === 'rpm' && !getenv('SPP_NATIVE_INVENTORY')) {
             $maxIteration = 0;
             $baseUrl = getenv('SPP_RPM_REPO_URL') ?: 'https://rpm.henderkes.com';
             $pattern = '#' . preg_quote($name, '#') . '-' . preg_quote($version, '#')

@@ -725,9 +725,11 @@ def package():
         shutil.copy2(layout, packages / kind / layout.name)
     environment = dict(os.environ, SPP_DIST_PATH=str(packages))
     environment['SPP_SHARED_LIBRARY_PLAN'] = str(STAGE / kind / 'shared-library-plan.json')
+    snapshot = STAGE / kind / 'native-inventories' / (stream + '.json')
     if kind == 'deb':
-        environment.update(SPP_NATIVE_INVENTORY=str(STAGE / kind / 'native-inventories' / (stream + '.json')),
-                           SPP_FORGEJO_OWNER=stream.replace('.', ''))
+        environment.update(SPP_NATIVE_INVENTORY=str(snapshot), SPP_FORGEJO_OWNER=stream.replace('.', ''))
+    elif snapshot.is_file() and not read(snapshot).get('error'):
+        environment['SPP_NATIVE_INVENTORY'] = str(snapshot)
     baseline = STAGE / kind / 'baseline'
     if kind == 'deb' and (baseline / 'owners' / stream).is_dir():
         baseline = baseline / 'owners' / stream
