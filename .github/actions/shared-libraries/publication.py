@@ -223,8 +223,16 @@ def api(path, paginate=False):
 
 
 def run_jobs(repository, run_id):
-    endpoint = f'repos/{repository}/actions/runs/{run_id}/jobs?per_page=100'
-    return [job for page in api(endpoint, paginate=True) for job in page['jobs']]
+    endpoint = f'repos/{repository}/actions/runs/{run_id}/jobs?per_page=100&filter=all'
+    # A failed-job rerun omits jobs that succeeded in an earlier attempt.
+    latest = {}
+    for page in api(endpoint, paginate=True):
+        for job in page['jobs']:
+            name = job['name']
+            previous = latest.get(name)
+            if previous is None or job.get('run_attempt', 1) > previous.get('run_attempt', 1):
+                latest[name] = job
+    return list(latest.values())
 
 
 def successful_job_names(jobs):

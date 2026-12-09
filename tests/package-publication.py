@@ -55,15 +55,17 @@ class Publication(unittest.TestCase):
 
     def test_successful_jobs_retries_a_failed_page_and_keeps_only_successes(self):
         endpoint = 'https://api.github.com/repos/static-php/packages/actions/runs/123/jobs'
-        next_page = endpoint + '?per_page=100&page=2'
+        first_page = endpoint + '?per_page=100&filter=all'
+        next_page = first_page + '&page=2'
         first = io.BytesIO(json.dumps({'jobs': [
-            {'name': 'Build libs shared (arm64)', 'conclusion': 'success'},
-            {'name': 'Build libs shared (x86_64)', 'conclusion': 'failure'},
+            {'name': 'Build libs shared (arm64)', 'conclusion': 'success', 'run_attempt': 1},
+            {'name': 'Build libs shared (x86_64)', 'conclusion': 'success', 'run_attempt': 1},
         ]}).encode())
         first.headers = {'Link': f'<{next_page}>; rel="next"'}
         second = io.BytesIO(json.dumps({'jobs': [
-            {'name': 'DEB caller / Nested caller / Package libraries (deb alma8-arm64)', 'conclusion': 'success'},
-            {'name': 'Skipped target', 'conclusion': 'skipped'},
+            {'name': 'DEB caller / Nested caller / Package libraries (deb alma8-arm64)', 'conclusion': 'success', 'run_attempt': 2},
+            {'name': 'Build libs shared (x86_64)', 'conclusion': 'failure', 'run_attempt': 2},
+            {'name': 'Skipped target', 'conclusion': 'skipped', 'run_attempt': 2},
         ]}).encode())
         second.headers = {}
         output = io.StringIO()
@@ -73,7 +75,7 @@ class Publication(unittest.TestCase):
                 contextlib.redirect_stdout(output):
             publication.main()
         self.assertEqual(output.getvalue().splitlines(), ['Build libs shared (arm64)', 'Package libraries (deb alma8-arm64)'])
-        self.assertEqual([call.args[0].full_url for call in fetch.call_args_list], [endpoint + '?per_page=100', next_page, next_page])
+        self.assertEqual([call.args[0].full_url for call in fetch.call_args_list], [first_page, next_page, next_page])
 
     def test_published_upgrade_matrix_retries_only_selected_native_cells(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/verify-published-upgrades.yml').read_text())
