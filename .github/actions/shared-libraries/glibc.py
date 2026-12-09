@@ -718,6 +718,11 @@ def package():
     if os.environ.get('PACKAGES'):
         flags += ['--packages=' + os.environ['PACKAGES']]
     packages = STAGE / 'php-packages'
+    dist = ROOT / 'dist' / kind
+    # Keep the library job's runtime layout byte-identical in the validated cohort.
+    for layout in dist.glob('php-zts-runtime-layout[_.-]*.' + kind):
+        (packages / kind).mkdir(parents=True, exist_ok=True)
+        shutil.copy2(layout, packages / kind / layout.name)
     environment = dict(os.environ, SPP_DIST_PATH=str(packages))
     environment['SPP_SHARED_LIBRARY_PLAN'] = str(STAGE / kind / 'shared-library-plan.json')
     if kind == 'deb':
@@ -729,7 +734,7 @@ def package():
     environment['SPP_BASELINE_MANIFESTS'] = json.dumps([str(path.resolve()) for path in [
         baseline / 'shared-libraries.json', STAGE / 'published-baseline/baseline.json'] if path.is_file()])
     run(['php', 'bin/spp', 'package', *flags], env=environment)
-    shutil.copytree(packages / kind, ROOT / 'dist' / kind, dirs_exist_ok=True)
+    shutil.copytree(packages / kind, dist, dirs_exist_ok=True)
     run(['python3', '.github/actions/shared-libraries/workflow.py', 'receipt', '--kind', 'consumer',
          '--php-stream', stream, '--plan', STAGE / kind / 'shared-library-plan.json',
          '--source-run-id', os.environ['SOURCE_RUN_ID'], '--image', provenance['producer_image'],

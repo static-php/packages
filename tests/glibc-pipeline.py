@@ -575,15 +575,19 @@ class Pipeline(unittest.TestCase):
                 dist.mkdir(parents=True)
                 library = dist / ('libaom.' + kind)
                 library.write_bytes(b'prebuilt library')
+                layout = dist / ('php-zts-runtime-layout-3-2.noarch.rpm' if kind == 'rpm' else 'php-zts-runtime-layout_3-2_all.deb')
+                layout.write_bytes(b'prebuilt layout')
                 def run(arguments, **kwargs):
                     if arguments[:3] == ['php', 'bin/spp', 'package']:
                         output = Path(kwargs['env']['SPP_DIST_PATH']) / kind
-                        output.mkdir(parents=True)
+                        self.assertEqual((output / layout.name).read_bytes(), b'prebuilt layout')
+                        self.assertFalse((output / library.name).exists())
                         (output / ('ssh2.' + kind)).write_bytes(b'sealed PHP extension')
                 with patch.object(glibc, 'ROOT', root), patch.object(glibc, 'STAGE', stage), patch.object(glibc, 'run', run), \
                         patch.dict(os.environ, TYPE=kind, PHPV='8.5', SOURCE_RUN_ID='42', PACKAGES='ssh2'):
                     glibc.package()
                 self.assertEqual(library.read_bytes(), b'prebuilt library')
+                self.assertEqual(layout.read_bytes(), b'prebuilt layout')
                 self.assertEqual((dist / ('ssh2.' + kind)).read_bytes(), b'sealed PHP extension')
 
     def test_format_plans_merge_compile_and_packaging_requests_without_extra_compilation(self):
