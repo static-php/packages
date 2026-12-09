@@ -44,6 +44,19 @@ try {
             throw new RuntimeException('RPM revision selection must use the shared EL8 architecture repository');
         }
     }
+    $cache->setValue(null, [
+        'https://example.com/x86_64/el8/' => [200, 'php-zts-runtime-layout-3-4.noarch.rpm'],
+        'https://example.com/aarch64/el8/' => [200, 'php-zts-runtime-layout-3-7.noarch.rpm'],
+        'https://example.com/noarch/el8/' => [404, ''],
+    ]);
+    $runtime = new ReflectionProperty(CreatePackages::class, 'versionArch');
+    foreach (['x86_64' => 5, 'aarch64' => 8] as $arch => $expected) {
+        $runtime->setValue(null, ['8.3.36', $arch]);
+        if (CreatePackages::getRemoteNextIteration('php-zts-runtime-layout', '3', 'noarch', 'rpm') !== $expected) {
+            throw new RuntimeException('Runtime-layout revision must use the target architecture repository');
+        }
+    }
+    $runtime->setValue(null, ['8.3.36', 'x86_64']);
     echo "Passed native package naming and shared EL8 RPM revision lookup.\n";
 
     $baseline = $directory . '/baseline.json';

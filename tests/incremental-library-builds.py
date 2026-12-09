@@ -22,6 +22,14 @@ spec.loader.exec_module(incremental)
 
 
 class IncrementalLibraryTests(unittest.TestCase):
+    def test_existing_builder_library_can_be_repackaged_without_a_compile_recipe(self):
+        self.manifest['libraries']['gcc-runtime'] = {'files': []}
+        plan = self.plan(libraries='gcc-runtime,other')
+        self.assertEqual(plan['requested'], ['gcc-runtime', 'other'])
+        self.assertEqual(plan['selected'], [])
+        with self.assertRaisesRegex(RuntimeError, 'checksum mismatch: gcc-runtime'):
+            self.plan(libraries='gcc-runtime', invalid=['gcc-runtime'])
+
     def test_reuse_only_rejects_compilation_before_modifying_sdk(self):
         for plan in [{'full': True, 'selected': []}, {'full': False, 'selected': ['base']}]:
             with mock.patch.dict(os.environ, NO_COMPILE='true'), mock.patch.object(incremental.subprocess, 'run') as run:

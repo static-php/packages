@@ -6,6 +6,7 @@ namespace staticphp\package;
 
 use RuntimeException;
 use staticphp\package;
+use staticphp\step\CreatePackages;
 
 final class runtime_layout implements package
 {
@@ -30,7 +31,16 @@ final class runtime_layout implements package
 
     public function sourceHash(string $type): string
     {
-        $inputs = ['type' => $type, 'runtime_layout.php' => hash_file('sha256', __FILE__)];
+        $inputs = [
+            'type' => $type,
+            'runtime_layout.php' => hash_file('sha256', __FILE__),
+            'maintainer' => CreatePackages::MAINTAINER,
+            'homepage' => match ($type) {
+                'deb' => CreatePackages::DEB_HOMEPAGE,
+                'apk' => CreatePackages::APK_HOMEPAGE,
+                'rpm' => CreatePackages::RPM_HOMEPAGE,
+            },
+        ];
         return hash('sha256', json_encode($inputs, JSON_THROW_ON_ERROR));
     }
 
@@ -51,7 +61,7 @@ final class runtime_layout implements package
         } else {
             $config['empty_directories'] = ['/usr/lib/php-zts/lib', '/usr/lib/php-zts/modules'];
             if ($type === 'deb') {
-                $source = \staticphp\step\CreatePackages::stageSymlink('../lib/php-zts', 'php-zts');
+                $source = CreatePackages::stageSymlink('../lib/php-zts', 'php-zts');
                 $config['files'][$source] = '/usr/lib64/php-zts';
             }
         }

@@ -2537,7 +2537,10 @@ class CreatePackages
             $baseUrl = getenv('SPP_RPM_REPO_URL') ?: 'https://rpm.henderkes.com';
             $pattern = '#' . preg_quote($name, '#') . '-' . preg_quote($version, '#')
                 . '-(\d+)(?:\.[^."/]+){0,2}\.' . preg_quote($architecture, '#') . '\.rpm#';
-            $url = rtrim($baseUrl, '/') . "/{$architecture}/el8/";
+            $repositoryArchitecture = $architecture === 'noarch'
+                ? (self::$sharedLibraries?->architecture() ?? self::getPhpVersionAndArchitecture()[1])
+                : $architecture;
+            $url = rtrim($baseUrl, '/') . "/{$repositoryArchitecture}/el8/";
             [$code, $body] = self::httpGet($url);
             if ($code !== 404) {
                 if ($code !== 200 || $body === null) {

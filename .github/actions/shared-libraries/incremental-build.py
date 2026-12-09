@@ -107,8 +107,9 @@ def selection(inventory, sources, manifest, state, compatibility, libraries="", 
     pending = pending_rebuilds(manifest or {})
     sources = {name: stable_artifact(value) for name, value in sources.items()}
     manual = bool(libraries.strip())
-    requested = requested_ids(libraries, graph) if manual else set()
-    existing = set((manifest or {}).get("libraries", {})) & graph.keys()
+    available = (manifest or {}).get("libraries", {})
+    requested = requested_ids(libraries, {**available, **graph}) if manual else set()
+    existing = available.keys() & graph.keys()
     recorded_sdk = isinstance(state, dict) and state.get("schema") == 1
     if not recorded_sdk:
         if manual:
@@ -120,7 +121,7 @@ def selection(inventory, sources, manifest, state, compatibility, libraries="", 
     recorded = state.get("libraries", {})
     if not existing or not existing <= recorded.keys():
         raise RuntimeError("Restored SDK input state does not cover its managed libraries")
-    scope = requested if manual else requested_ids(",".join(changed_artifacts), graph) if changed_artifacts else set()
+    scope = requested & graph.keys() if manual else requested_ids(",".join(changed_artifacts), graph) if changed_artifacts else set()
     selected = set(pending)
     for name in scope & existing:
         current = graph[name]
@@ -128,7 +129,7 @@ def selection(inventory, sources, manifest, state, compatibility, libraries="", 
         if changed_inputs(current, previous, sources):
             selected.add(name)
     if manual:
-        selected |= closure(requested, graph) - existing
+        selected |= closure(scope, graph) - existing
     else:
         required = set(inventory.get("required_libraries", []))
         if not required <= graph.keys():
@@ -143,7 +144,7 @@ def selection(inventory, sources, manifest, state, compatibility, libraries="", 
         if selected == previous:
             break
     reused = existing - selected
-    if damaged := set(invalid) & reused:
+    if damaged := set(invalid) & (reused | (requested - graph.keys())):
         raise RuntimeError("Restored SDK output checksum mismatch: " + ",".join(sorted(damaged)))
     effective = dict(state.get("sources", {}))
     effective.update(sources)
