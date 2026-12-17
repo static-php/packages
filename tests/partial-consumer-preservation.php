@@ -33,6 +33,20 @@ function rejected(callable $operation, string $message): void
     throw new RuntimeException('Expected rejection: ' . $message);
 }
 
+$reuse = new ReflectionMethod(RunSPC::class, 'reusedSourceSnapshot');
+$context = ['source_snapshot' => ['records' => [
+    'ext-mysqlnd_parsec' => ['hash' => 'original'], 'ext-grpc' => ['hash' => 'old'],
+]]];
+foreach (['ext-grpc', 'ext-protobuf'] as $name) {
+    $context = [
+        'reused_source_snapshot' => $reuse->invoke(null, ['metadata' => ['build_context' => $context]]),
+        'source_snapshot' => ['records' => [$name => ['hash' => 'new']]],
+    ];
+}
+$records = $context['reused_source_snapshot']['records'];
+check($records['ext-mysqlnd_parsec']['hash'] === 'original', 'Second partial update lost an unchanged extension');
+check($records['ext-grpc']['hash'] === 'new', 'Inherited record replaced a newer extension source');
+
 $temporary = new Process(['mktemp', '-d', '/tmp/spp-partial-consumers-XXXXXXXX']);
 $temporary->mustRun();
 $temporary = trim($temporary->getOutput());

@@ -175,8 +175,7 @@ class RunSPC
                     'configuration' => $selectedConfiguration, 'core_seed_key' => $coreSeed['receipt']['seed_key'],
                     'source_snapshot' => self::sourceSnapshot($selectedConfiguration),
                     'compile_packages' => $packages, 'resolution_snapshot' => self::sourceSnapshot($resolutionConfiguration),
-                    'reused_source_snapshot' => $coreSeed['metadata']['build_context']['source_snapshot']
-                        ?? $coreSeed['receipt']['source_snapshot'] ?? null,
+                    'reused_source_snapshot' => self::reusedSourceSnapshot($coreSeed),
                     'consumer_build_provenance' => $coreSeed['metadata']['consumer_build_provenance'] ?? array_intersect_key($coreSeed['metadata'],
                         array_flip(['php_version', 'source_version', 'architecture', 'libc', 'build_platform', 'configuration', 'module_api', 'library_build_provenance']))];
             }
@@ -297,6 +296,16 @@ class RunSPC
                 }
             }
         }
+    }
+
+    private static function reusedSourceSnapshot(array $coreSeed): ?array
+    {
+        $context = $coreSeed['metadata']['build_context'] ?? [];
+        $latest = $context['source_snapshot'] ?? $coreSeed['receipt']['source_snapshot'] ?? null;
+        if (isset($context['reused_source_snapshot']['records'])) {
+            $latest['records'] = ($latest['records'] ?? []) + $context['reused_source_snapshot']['records'];
+        }
+        return $latest;
     }
 
     private static function sourceSnapshot(array $configuration): array
