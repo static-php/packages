@@ -296,12 +296,21 @@ def extract(archive, destination):
 
 def stage_patch(root, stream, archive, directory):
     downloads = root / 'downloads'
-    update = read(downloads / 'build-plan.json').get('patch_updates', {}).get(stream)
-    if not update:
+    plan = read(downloads / 'build-plan.json')
+    update = plan.get('patch_updates', {}).get(stream)
+    if not update and ('patch_updates' in plan or plan.get('force_full') or not plan.get('requests', {}).get(stream, {}).get('full')):
         return None
     sdk = read(root / 'buildroot/shared-libraries.json')
     cache = extract(archive, directory)
     old = cache['build_payload']
+    if not update:
+        # Older pinned snapshots lost the independent change list on a PHP release.
+        version = read(downloads / '.spc-meta.json')['php_versions'][stream]
+        pattern = re.escape(stream) + r'\.(\d+)'
+        before, after = re.fullmatch(pattern, old['source_version']), re.fullmatch(pattern, version)
+        if not before or not after or int(before[1]) >= int(after[1]):
+            return None
+        update = {'from': old['source_version'], 'to': version, 'changed': []}
     if (cache['php_stream'] != stream or not cache['coverage']['full'] or old['state'] != 'sealed'
             or old['source_version'] != update['from'] or not old.get('module_api')
             or any(cache['environment'][key] != sdk.get(key) for key in ('architecture', 'libc', 'runtime_libdir'))):
@@ -320,6 +329,8 @@ def stage_patch(root, stream, archive, directory):
         key = name if name == 'frankenphp' else 'ext-' + name
         source = overrides.get(key, sources.get(key, {}).get('source', {}))
         if not source.get('hash') or previous.get(key) != {k: v for k, v in source.items() if k != 'time'}:
+            continue
+        if 'patch_updates' not in plan and plan.get('payload_component_inputs', {}).get(stream, {}).get(name) != digest({'source': previous[key]}):
             continue
         if not compatible({lib: cache['library_abi'][lib] for lib in libraries}, current):
             continue

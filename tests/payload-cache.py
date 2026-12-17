@@ -104,6 +104,14 @@ class PayloadCache(unittest.TestCase):
         with patch.object(cache, 'extract', return_value=manifest):
             stage = cache.stage_patch(self.root, '8.6', None, self.root)
             self.assertEqual(list(cache.read(stage / 'patch.json')['components']), ['mysqlnd_parsec'])
+            legacy = {'requests': {'8.6': {'full': True}}, 'payload_component_inputs': {
+                '8.6': {'mysqlnd_parsec': cache.digest({'source': sources['ext-mysqlnd_parsec']}), 'mongodb': 'changed'}}}
+            cache.write(downloads / '.spc-meta.json', {'php_versions': {'8.6': '8.6.1'}})
+            cache.write(downloads / 'build-plan.json', dict(legacy, force_full=True))
+            self.assertIsNone(cache.stage_patch(self.root, '8.6', None, self.root))
+            cache.write(downloads / 'build-plan.json', legacy)
+            stage = cache.stage_patch(self.root, '8.6', None, self.root)
+            self.assertEqual(list(cache.read(stage / 'patch.json')['components']), ['mysqlnd_parsec'])
             old['source_version'] = '8.6.0RC1'
             self.assertIsNone(cache.stage_patch(self.root, '8.6', None, self.root))
 
