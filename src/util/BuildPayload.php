@@ -44,7 +44,7 @@ final class BuildPayload
         return $payload;
     }
 
-    public static function record(string $root, array $configuration, string $phpVersion, string $architecture, ?string $sourceVersion = null, ?array $buildContext = null): self
+    public static function record(string $root, array $configuration, string $phpVersion, string $architecture, ?string $sourceVersion = null, ?array $buildContext = null, ?array $patch = null): self
     {
         $root = realpath($root) ?: throw new RuntimeException('Missing payload root');
         $architecture = match ($architecture) {
@@ -76,6 +76,14 @@ final class BuildPayload
             if (isset($buildContext['consumer_build_provenance'])) {
                 $data['consumer_build_provenance'] = $buildContext['consumer_build_provenance'];
             }
+        }
+        if ($patch !== null) {
+            foreach ($patch['files'] as $name => $identity) {
+                if (!self::matches($root, ['path' => $name] + $identity)) {
+                    throw new RuntimeException('Changed cached PHP component: ' . $name);
+                }
+            }
+            $data['prepared'] = $patch['prepared'];
         }
         $previousPath = $root . '/build-payload.json';
         if (is_file($previousPath)) {

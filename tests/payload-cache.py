@@ -86,6 +86,27 @@ class PayloadCache(unittest.TestCase):
         self.assertEqual(current['key'], previous['key'])
         self.assertEqual(current['seed-key'], previous['seed-key'])
 
+    def test_stable_patch_keeps_independent_modules_only(self):
+        downloads = self.root / 'downloads'
+        update = {'from': '8.6.0', 'to': '8.6.1', 'changed': ['mongodb']}
+        cache.write(downloads / 'build-plan.json', {'patch_updates': {'8.6': update}})
+        cache.write(downloads / '.php-sources.json', {})
+        cache.write(self.root / 'buildroot/shared-libraries.json', self.manifest)
+        sources = {'ext-' + name: {'hash': name} for name in ['mysqlnd_parsec', 'mongodb', 'zip']}
+        cache.write(downloads / '.cache.json', {key: {'source': value} for key, value in sources.items()})
+        modules = ['mysqlnd_parsec', 'mongodb', 'mysqli', 'zip']
+        paths = {'modules/' + name + '-zts-86.so': [] for name in modules}
+        old = dict(source_version='8.6.0', state='sealed', module_api='20260924',
+                   configuration={'shared-extensions': modules, 'extra-env': {'SPC_CMD_VAR_PHP_MAKE_EXTRA_LDFLAGS': '-release zts-86'}},
+                   build_context={'source_snapshot': {'records': sources}}, prepared={p: {} for p in paths})
+        manifest = dict(php_stream='8.6', coverage={'full': True}, environment=self.state()['environment'],
+                        build_payload=old, consumer_library_dependencies=paths, files=paths)
+        with patch.object(cache, 'extract', return_value=manifest):
+            stage = cache.stage_patch(self.root, '8.6', None, self.root)
+            self.assertEqual(list(cache.read(stage / 'patch.json')['components']), ['mysqlnd_parsec'])
+            old['source_version'] = '8.6.0RC1'
+            self.assertIsNone(cache.stage_patch(self.root, '8.6', None, self.root))
+
     def test_flags_or_compiler_changes_preserve_the_cache_slot(self):
         previous = self.state()
         template = self.root / 'config/templates/craft.yml.twig'

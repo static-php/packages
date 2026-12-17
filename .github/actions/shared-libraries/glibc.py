@@ -11,6 +11,8 @@ from pathlib import Path
 import shutil
 import runpy
 import subprocess
+import tempfile
+from contextlib import ExitStack
 import importlib.util
 from types import SimpleNamespace
 
@@ -672,7 +674,14 @@ def payload():
                 flags += ['--packages=' + compile_packages]
             environment = dict(os.environ, SPP_PACKAGING_SELECTION=os.environ.get('PACKAGES', '') if restored and os.environ.get('PUBLISH') == 'false' else '')
             bind_library_sources(ROOT / 'buildroot', ROOT / 'downloads')
-            run(['php', 'bin/spp', 'build', *flags], env=environment)
+            with ExitStack() as stack:
+                if (cached.is_file() and not restored and not compile_packages and not os.environ.get('PACKAGES')
+                        and os.environ.get('MODE') == 'incremental' and not os.environ.get('LIBRARIES')):
+                    directory = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=STAGE))).resolve()
+                    cache = runpy.run_path(str(Path(__file__).with_name('payload-cache.py')))
+                    if cache['stage_patch'](ROOT, stream, cached, directory):
+                        environment['SPP_PATCH_COMPONENTS'] = str(directory)
+                run(['php', 'bin/spp', 'build', *flags], env=environment)
             if not sdk_moved:
                 clean_sdk(ROOT / 'buildroot')
             compiled_source = os.environ['SOURCE_RUN_ID']

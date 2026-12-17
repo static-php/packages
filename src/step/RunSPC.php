@@ -77,7 +77,16 @@ class RunSPC
                     $configuration['shared-extensions'] = implode(',', self::partialResolutionExtensions($coreSeed['metadata'], $packages));
                 }
             }
-            $craftYml = Yaml::dump($configuration, 6, 4);
+            $patch = ($dir = getenv('SPP_PATCH_COMPONENTS'))
+                ? json_decode(file_get_contents($dir . '/patch.json'), true, flags: JSON_THROW_ON_ERROR) : null;
+            if ($patch && ($patch['version'] !== $sourceVersion || $packages || $libsOnly)) {
+                throw new RuntimeException('Unexpected PHP patch selection');
+            }
+            $compile = $configuration;
+            if (isset($patch['components']['frankenphp'])) {
+                $compile['sapi'] = implode(',', array_diff(self::list($compile['sapi']), ['frankenphp']));
+            }
+            $craftYml = Yaml::dump($compile, 6, 4);
 
             // Write the rendered craft.yml to the destination
             if (!file_put_contents($craftYmlDest, $craftYml)) {
@@ -141,6 +150,9 @@ class RunSPC
 
         if (!$libsOnly) {
             $buildContext = ['kind' => 'full-consumer-build', 'source_snapshot' => self::sourceSnapshot($configuration)];
+            if ($patch) {
+                $buildContext['reused_components'] = $patch['components'];
+            }
             if ($coreSeed === null && is_file(BASE_PATH . '/buildroot/consumer-cache-seed.json')) {
                 unlink(BASE_PATH . '/buildroot/consumer-cache-seed.json');
             }
@@ -176,7 +188,7 @@ class RunSPC
                 if (in_array('frankenphp', self::list($configuration['sapi'] ?? []), true)) {
                     $assets = BASE_PATH . '/source/frankenphp/package';
                     $destination = $candidate . '/packaging/frankenphp/package';
-                    $rebuilt = $coreSeed === null || in_array('frankenphp', $packages, true);
+                    $rebuilt = !isset($patch['components']['frankenphp']) && ($coreSeed === null || in_array('frankenphp', $packages, true));
                     if ($rebuilt) {
                         if (!is_dir($assets)) {
                             throw new RuntimeException('Built FrankenPHP is missing its pinned source package assets');
@@ -191,7 +203,7 @@ class RunSPC
                     }
                 }
                 self::stagePieAsset($candidate);
-                BuildPayload::record($candidate, $configuration, $actual, php_uname('m'), $sourceVersion, $buildContext);
+                BuildPayload::record($candidate, $configuration, $actual, php_uname('m'), $sourceVersion, $buildContext, $patch);
                 BuildPayload::seal($candidate);
                 self::publishBuiltFiles($candidate, BUILD_ROOT_PATH);
             } finally {

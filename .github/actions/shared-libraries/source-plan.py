@@ -152,7 +152,7 @@ def plan(previous, current, previous_meta, current_meta, force=False, library_id
     libraries = [key for key in changed if (key in library_ids if library_ids is not None else key not in TOOLS and not key.startswith("ext-") and key != "frankenphp")]
     library_build_inputs = []
     full = force
-    requests, package_requests = {}, {}
+    requests, package_requests, patch_updates = {}, {}, {}
     if log is not None:
         if force:
             print('Full rebuild requested for all PHP streams', file=log)
@@ -175,9 +175,15 @@ def plan(previous, current, previous_meta, current_meta, force=False, library_id
         archive_changed = previous_meta.get('php_source_hashes', {}).get(stream, {}) != current_meta.get('php_source_hashes', {}).get(stream, {})
         stream_full = full or bool(core_changes) or old_php != new_php or archive_changed
         stream_packages = {name for name in stream_changes if component_used(name, stream, artifact=True, active=active)}
+        stable = re.escape(stream) + r'\.(\d+)'
+        before = re.fullmatch(stable, old_php or '')
+        after = re.fullmatch(stable, new_php or '')
+        if not force and not core_changes and before and after and int(after[1]) > int(before[1]):
+            patch_updates[stream] = {'from': old_php, 'to': new_php, 'changed': sorted(stream_packages)}
         if log is not None:
             if old_php != new_php:
-                print(f"PHP {stream} release {old_php or '(none)'} -> {new_php or '(none)'} (full build)", file=log)
+                scope = 'rebuild core, check independent components for reuse' if stream in patch_updates else 'full build'
+                print(f"PHP {stream} release {old_php or '(none)'} -> {new_php or '(none)'} ({scope})", file=log)
             elif archive_changed:
                 print(f'PHP {stream} source archive changed (full build)', file=log)
             for name in sorted(stream_packages | core_changes):
@@ -197,7 +203,7 @@ def plan(previous, current, previous_meta, current_meta, force=False, library_id
     base_inputs = {stream: digest({"php": current_meta.get("php_versions", {}).get(stream),
                                   "php_source": current_meta.get("php_source_hashes", {}).get(stream),
                                   'core_artifacts': {name: value for name, value in stream_artifacts(current, current_meta, stream).items() if name.replace('_', '-') in compiled_in}}) for stream in STREAMS}
-    return {"schema": 1, "requests": requests, "package_requests": package_requests,
+    return {"schema": 1, "requests": requests, "package_requests": package_requests, "patch_updates": patch_updates,
             'source_comparison_available': bool(previous_meta.get('php_versions')), 'force_full': bool(force),
             'format_package_requests': {}, 'library_package_requests': [], 'variant_package_requests': {},
             "libraries": sorted(set(libraries)), "library_build_inputs": library_build_inputs, "payload_core_inputs": base_inputs,
@@ -215,6 +221,7 @@ def reconcile(original, sources, metadata, inventory, compiled_in=None, active=N
         if 'pie' in request.get('packages', []):
             effective['package_requests'][stream] = {'full': False, 'packages': ['pie']}
     effective['libraries'] = sorted(set(effective['libraries']) | set(original.get('libraries', [])))
+    effective['patch_updates'] = original.get('patch_updates', {})
     effective['build_inputs'] = inventory
     return effective
 

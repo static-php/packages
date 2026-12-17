@@ -294,6 +294,47 @@ def extract(archive, destination):
     return manifest
 
 
+def stage_patch(root, stream, archive, directory):
+    downloads = root / 'downloads'
+    update = read(downloads / 'build-plan.json').get('patch_updates', {}).get(stream)
+    if not update:
+        return None
+    sdk = read(root / 'buildroot/shared-libraries.json')
+    cache = extract(archive, directory)
+    old = cache['build_payload']
+    if (cache['php_stream'] != stream or not cache['coverage']['full'] or old['state'] != 'sealed'
+            or old['source_version'] != update['from'] or not old.get('module_api')
+            or any(cache['environment'][key] != sdk.get(key) for key in ('architecture', 'libc', 'runtime_libdir'))):
+        return None
+    context = old['build_context']
+    previous = dict((context.get('reused_source_snapshot') or {}).get('records', {}))
+    previous.update(context['source_snapshot']['records'])
+    sources = read(downloads / '.cache.json')
+    overrides = read(downloads / '.php-sources.json').get('extensions', {}).get(stream, {})
+    current = abi(sdk)
+    reuse, files = {}, set()
+    for path, libraries in cache.get('consumer_library_dependencies', {}).items():
+        name = component_file(path, old)
+        if not name or name in update['changed'] or name == 'zip' and stream in ('8.5', '8.6'):
+            continue
+        key = name if name == 'frankenphp' else 'ext-' + name
+        source = overrides.get(key, sources.get(key, {}).get('source', {}))
+        if not source.get('hash') or previous.get(key) != {k: v for k, v in source.items() if k != 'time'}:
+            continue
+        if not compatible({lib: cache['library_abi'][lib] for lib in libraries}, current):
+            continue
+        reuse[name] = path
+        files.add(path)
+        files.update(item['path'] for item in old['prepared'][path].values())
+        files.update(p for p in cache['files'] if p.startswith(('include/php/ext/' + name + '/', 'packaging/' + name + '/')))
+    if not reuse:
+        return None
+    write(directory / 'patch.json', dict(components=reuse, module_api=old['module_api'], version=update['to'],
+          files={p: cache['files'][p] for p in files}, prepared={p: old['prepared'][p] for p in reuse.values()}))
+    print('Reusing PHP patch components: ' + ', '.join(sorted(reuse)), flush=True)
+    return directory
+
+
 def restore_payload(args):
     sdk = args.sdk.resolve()
     state = keys(args.root, args.stream, read(sdk / 'shared-libraries.json'), args.compatibility.read_text().strip())
