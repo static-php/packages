@@ -323,6 +323,8 @@ echo json_encode($result, JSON_THROW_ON_ERROR);
                     self.assertNotIn('stack-size', env[key])
                 self.assertIn('-Wl,-z,noexecstack', env['SPC_DEFAULT_LDFLAGS'])
                 self.assertIn('-Wl,--build-id=sha1 -pie -release ', env['SPC_CMD_VAR_PHP_MAKE_EXTRA_LDFLAGS'])
+                self.assertEqual(env['SPC_CMD_VAR_PHP_MAKE_EXTRA_CFLAGS_LIBPHP'], '-ftls-model=initial-exec')
+                self.assertNotIn('-ftls-model=', env['SPC_CMD_VAR_PHP_MAKE_EXTRA_CFLAGS'])
                 self.assertEqual(env['SPC_CMD_VAR_PHP_MAKE_EXTRA_LDFLAGS_LIBPHP'], '-Wl,-Bsymbolic-functions -Wc,-ftls-model=initial-exec')
 
 
