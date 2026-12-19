@@ -125,14 +125,10 @@ download-options:
 {% if php_version >= '8.6' %}
     custom-git:
         - 'ext-apcu:master:https://github.com/krakjoe/apcu.git'
-        - 'ext-ast:master:https://github.com/nikic/php-ast.git'
         - 'ext-igbinary:master:https://github.com/igbinary/igbinary.git'
         - 'ext-memcached:master:https://github.com/php-memcached-dev/php-memcached.git'
-        - 'ext-msgpack:master:https://github.com/msgpack/msgpack-php.git'
-        - 'ext-redis:release/6.4.0RC1:https://github.com/phpredis/phpredis.git'
-        - 'ext-spx:v0.5:https://github.com/NoiseByNorthwest/php-spx.git'
+        - 'ext-redis:release/6.4.0RC3:https://github.com/phpredis/phpredis.git'
         - 'ext-xdebug:master:https://github.com/xdebug/xdebug.git'
-        - 'ext-xlswriter:master:https://github.com/viest/php-ext-xlswriter.git'
 {% endif %}
 craft-options:
     doctor: true
