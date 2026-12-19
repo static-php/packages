@@ -156,12 +156,11 @@ extra-env:
     SPC_DEFAULT_CXXFLAGS: "{{ cflags }} -fasynchronous-unwind-tables"
     SPC_DEFAULT_LDFLAGS: "-Wl,-z,relro -Wl,--as-needed -Wl,-z,now -Wl,-z,noexecstack -Wl,--gc-sections {{ using_gcc and is_rhel ? specs_ldflags : '' }}{{ not using_gcc ? ' -flto=thin' : '' }}"
     SPC_CMD_VAR_PHP_MAKE_EXTRA_CFLAGS: "{{ cflags }} -g -fno-math-errno -fPIE{{ php_optimization_flags }}"
-    SPC_CMD_VAR_PHP_MAKE_EXTRA_CFLAGS_LIBPHP: "-ftls-model=initial-exec"
     SPC_CMD_VAR_PHP_MAKE_EXTRA_LDFLAGS: "-Wl,--build-id=sha1 -pie -release {{ release_suffix }}{{ php_link_optimization_flags }}"
 {% if type == 'apk' %}    # musl uses this ELF header to size default pthread stacks.
     SPC_CMD_VAR_PHP_MAKE_EXTRA_LDFLAGS_PROGRAM: "-Wl,-z,stack-size=0x80000"
 {% endif %}
-    # SPC appends LIBPHP to EXTRA_LDFLAGS; the optimization flags above already reach libphp.
+    # BuildPhpSapis sets the matching PIC compile flag without triggering SPC's clean embed rebuild.
     SPC_CMD_VAR_PHP_MAKE_EXTRA_LDFLAGS_LIBPHP: "-Wl,-Bsymbolic-functions -Wc,-ftls-model=initial-exec"
     SPC_CMD_PREFIX_PHP_CONFIGURE: "./configure --prefix= --with-valgrind=no --disable-shared --enable-static --disable-all --disable-cgi --disable-phpdbg --disable-debug --enable-rtld-now --enable-re2c-cgoto --disable-rpath{{ use_tailcall_vm ? ' --disable-gcc-global-regs' : '' }}"
     SPC_CMD_VAR_FRANKENPHP_XCADDY_MODULES: "--with github.com/dunglas/frankenphp/caddy --with github.com/dunglas/mercure/caddy --with github.com/dunglas/vulcain/caddy --with github.com/dunglas/caddy-cbrotli --with github.com/baldinof/caddy-supervisor"
