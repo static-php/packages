@@ -124,7 +124,6 @@ download-options:
     ignore-cache-sources: '{{ ci ? 'php-src' : '' }}'
 {% if php_version >= '8.6' %}
     custom-git:
-        - 'ext-apcu:master:https://github.com/krakjoe/apcu.git'
         - 'ext-igbinary:master:https://github.com/igbinary/igbinary.git'
         - 'ext-memcached:master:https://github.com/php-memcached-dev/php-memcached.git'
         - 'ext-msgpack:master:https://github.com/msgpack/msgpack-php.git'

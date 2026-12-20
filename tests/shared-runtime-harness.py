@@ -884,7 +884,7 @@ class MatrixDriver(unittest.TestCase):
         return cache, template
 
     @unittest.skipUnless(shutil.which('git'), 'Git required')
-    def test_golden_copy_reuses_exact_three_master_snapshots_and_keeps_xdebug_tag(self):
+    def test_golden_copy_reuses_all_master_snapshots_and_keeps_xdebug_tag(self):
         with TemporaryDirectory(prefix='spp-snapshot-freeze-') as scratch:
             root = Path(scratch)
             cache, template = self.compatibility_snapshot(root)
@@ -900,10 +900,11 @@ class MatrixDriver(unittest.TestCase):
                 root = Path(scratch)
                 cache, template = self.compatibility_snapshot(root)
                 original = template.read_text()
-                if invalid == 'hash': cache['ext-apcu']['source']['hash'] = '0' * 40
-                elif invalid in ['url', 'rev']: cache['ext-apcu']['source']['config'][invalid] = 'mismatched'
-                elif invalid == 'dirty': (root / 'downloads/ext-apcu/source').write_text('modified')
-                else: (root / 'downloads/ext-apcu/untracked').write_text('untracked')
+                name, entry = next(iter(cache.items()))
+                if invalid == 'hash': entry['source']['hash'] = '0' * 40
+                elif invalid in ['url', 'rev']: entry['source']['config'][invalid] = 'mismatched'
+                elif invalid == 'dirty': (root / 'downloads' / name / 'source').write_text('modified')
+                else: (root / 'downloads' / name / 'untracked').write_text('untracked')
                 (root / 'downloads/.cache.json').write_text(json.dumps(cache))
                 with self.assertRaises(matrix['StageFailure']):
                     matrix['freeze_custom_master_sources'](root)
@@ -917,19 +918,20 @@ class MatrixDriver(unittest.TestCase):
         with TemporaryDirectory(prefix='spp-snapshot-downloader-') as scratch:
             root = Path(scratch)
             cache, _ = self.compatibility_snapshot(root)
+            name, entry = next(iter(cache.items()))
             matrix['freeze_custom_master_sources'](root)
             code = '''require $argv[1] . '/vendor/autoload.php';
 putenv('SPC_ENABLE_LOG_FILE=0');
 require ROOT_DIR . '/src/bootstrap.php';
 \\StaticPHP\\Registry\\Registry::resolve();
-$downloader = new \\StaticPHP\\Artifact\\ArtifactDownloader(['source-only' => 'ext-apcu', 'no-alt' => true], false);
-$artifact = new \\StaticPHP\\Artifact\\Artifact('ext-apcu');
+$downloader = new \\StaticPHP\\Artifact\\ArtifactDownloader(['source-only' => $argv[2], 'no-alt' => true], false);
+$artifact = new \\StaticPHP\\Artifact\\Artifact($argv[2]);
 $queue = new ReflectionMethod($downloader, 'generateQueue');
 $cache = \\StaticPHP\\DI\\ApplicationContext::get(\\StaticPHP\\Artifact\\ArtifactCache::class);
-echo json_encode(['queue' => $queue->invoke($downloader, $artifact), 'hash' => $cache->getSourceInfo('ext-apcu')['hash']]);'''
-            result = subprocess.run(['php', '-r', code, str(spc)], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+echo json_encode(['queue' => $queue->invoke($downloader, $artifact), 'hash' => $cache->getSourceInfo($argv[2])['hash']]);'''
+            result = subprocess.run(['php', '-r', code, str(spc), name], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(json.loads(result.stdout), {'queue': [], 'hash': cache['ext-apcu']['source']['hash']})
+            self.assertEqual(json.loads(result.stdout), {'queue': [], 'hash': entry['source']['hash']})
 
     def test_failure_report_keeps_actual_error_before_stack_and_compiler_context(self):
         with TemporaryDirectory(prefix='spp-matrix-diagnostics-') as scratch:
@@ -1035,7 +1037,7 @@ echo json_encode(['queue' => $queue->invoke($downloader, $artifact), 'hash' => $
                     module_cache.mkdir()
                     (module_cache / 'source').write_text('Go module cache fixture')
                     module_cache.chmod(0o555)
-            with patch.object(matrix['Target'], 'builder', build), patch.object(matrix['Target'], 'stage', validate), patch.dict(matrix['Target'].execute.__globals__, {'freeze_custom_master_sources': lambda project: {'ext-apcu': 'fixture-commit'}}):
+            with patch.object(matrix['Target'], 'builder', build), patch.object(matrix['Target'], 'stage', validate), patch.dict(matrix['Target'].execute.__globals__, {'freeze_custom_master_sources': lambda project: {'ext-fixture': 'fixture-commit'}}):
                 result = matrix['Target'](args, 'alpine', threading.Event()).execute()
             self.assertTrue(result['ok'], result)
             self.assertEqual(calls.count('build libraries'), 1)

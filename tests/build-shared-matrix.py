@@ -28,7 +28,6 @@ ROOT = Path(__file__).resolve().parents[1]
 FORMATS = {'alpine': 'apk', 'debian': 'deb', 'alma8': 'rpm'}
 STREAMS = ('8.2', '8.3', '8.4', '8.5', '8.6')
 CUSTOM_MASTERS = {
-    'ext-apcu': 'https://github.com/krakjoe/apcu.git',
     'ext-igbinary': 'https://github.com/igbinary/igbinary.git',
     'ext-memcached': 'https://github.com/php-memcached-dev/php-memcached.git',
     'ext-msgpack': 'https://github.com/msgpack/msgpack-php.git',
