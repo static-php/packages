@@ -16,6 +16,46 @@ compare = runpy.run_path(str(ROOT / 'bin/package-content.py'))
 
 
 class PackageContent(unittest.TestCase):
+    def test_release_after_a_development_snapshot(self):
+        newer = runpy.run_path(str(ROOT / 'bin/retain-published-consumers'))['newer_development_snapshot']
+        for kind, tool, snapshot, release in [
+            ('apk', 'apk', '1.1.5_alpha0_alpha00_p86_p0-r1', '1.1.4.0_p86_p0_p0-r0'),
+            ('rpm', 'rpmdev-vercmp', '0:1.1.5~~dev0_86.0-2', '0:1.1.4_86.0+ext-1'),
+            ('deb', 'dpkg', '1.1.5~~dev0+php86.0-2', '1.1.4+php86.0+ext-1'),
+        ]:
+            if not shutil.which(tool):
+                continue
+            with self.subTest(kind=kind):
+                self.assertTrue(newer(kind, snapshot, release))
+                self.assertFalse(newer(kind, snapshot, release.replace('1.1.4', '1.1.5')))
+                self.assertFalse(newer(kind, snapshot, release.replace('86', '85')))
+                self.assertFalse(newer(kind, release, release.replace('1.1.4', '1.1.3')))
+
+    @unittest.skipUnless(shutil.which('dpkg-deb'), 'native DEB tools unavailable')
+    def test_release_build_keeps_the_verified_snapshot_and_matching_debug_archive(self):
+        retain = runpy.run_path(str(ROOT / 'bin/retain-published-consumers'))['retain_published']
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            dist = root / 'dist'
+            dist.mkdir()
+            tree = root / 'tree'
+            (tree / 'DEBIAN').mkdir(parents=True)
+            records = []
+            for name in ['php-zts-ast', 'php-zts-ast-debuginfo']:
+                for directory, version in [(dist, '1.1.4+php86-1'), (root, '1.1.5~~dev0+php86.0-2')]:
+                    (tree / 'DEBIAN/control').write_text(f'Package: {name}\nVersion: {version}\nArchitecture: arm64\n'
+                        'Maintainer: test <test@example.com>\nDescription: fixture\n')
+                    path = directory / f'{name}_{version}_arm64.deb'
+                    subprocess.run(['dpkg-deb', '--build', str(tree), str(path)], check=True, capture_output=True)
+                    if directory == root:
+                        records.append(dict(name=name, version=version, architecture='arm64', path=path.name,
+                                            sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
+            manifest = root / 'baseline.json'
+            manifest.write_text(json.dumps(dict(type='deb', packages=records[:1], published_packages=records[1:])))
+            retain('deb', dist, manifest)
+            self.assertEqual({p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in dist.iterdir()},
+                             {r['path']: r['sha256'] for r in records})
+
     def archive(self, path, timestamp, body=b'PIE upstream bytes', dependency='php-zts-cli', mode=0o755, bad_digest=False):
         changelog = ('pie-zts (1.5.5+php86-1) ; urgency=medium\n\n  * Package created with FPM.\n\n'
                      ' -- Maintainer <test@example.com>  ' + timestamp + '\n').encode()

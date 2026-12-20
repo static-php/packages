@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Stage the existing native runtime/debug pair for a same-revision rebuild."""
+"""Stage verified published runtime/debug pairs for rebuilds and returns to release sources."""
 
 import argparse
 import json
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -33,17 +34,33 @@ def published_file(record, kind, root):
     return source
 
 
+def newer_development_snapshot(kind, published, candidate):
+    # A branch can already report the next patch version when we switch back to releases.
+    if kind == 'apk':
+        dev, tag = r'_alpha0_alpha0\d*', r'_p(\d{2,})(?:_p\d+)*-r\d+'
+    else:
+        dev = r'~~dev\d*'
+        tag = (r'_' if kind == 'rpm' else r'\+php') + r'(\d{2,})(?:\.\d+)?(?:\+ext)?-[\w.]+'
+    number = r'(?:0:)?\d+(?:\.\d+)+'
+    previous = re.fullmatch(number + dev + tag, published)
+    release = re.fullmatch(number + tag, candidate)
+    return bool(previous and release and previous[1] == release[1]
+                and planner['native_compare'](kind, published, candidate) > 0)
+
+
 def retain_published(kind, directory, manifest, library_cache=None):
     baseline = json.loads(manifest.read_text())
     if baseline.get('type', kind) != kind:
         raise RuntimeError('Frozen baseline has the wrong package format')
-    records = {}
-    inventory = baseline['inventory'] if library_cache is not None else [*baseline.get('published_packages', []), *baseline['packages']]
-    for record in inventory:
-        version = record['version']
-        if kind == 'rpm':
-            version = str(record.get('epoch', '0')) + ':' + version
-        records[record['name'], version, record['architecture']] = record
+
+    def version_of(record):
+        return (str(record.get('epoch', '0')) + ':' if kind == 'rpm' else '') + record['version']
+
+    inventory = baseline['inventory'] if library_cache is not None else baseline.get('published_packages', [])
+    selected = [] if library_cache is not None else baseline['packages']
+    records = {(p['name'], version_of(p), p['architecture']): p for p in [*inventory, *selected]}
+    frozen = {(p['name'], p['architecture']): version_of(p) for p in selected
+              if 'path' in p and p['name'].startswith('php-zts-')}
 
     groups = {}
     for path in sorted(directory.glob('*.' + kind)):
@@ -54,10 +71,12 @@ def retain_published(kind, directory, manifest, library_cache=None):
         groups.setdefault((base, version, arch), []).append((name, path))
 
     for (base, version, arch), candidates in groups.items():
+        published = frozen.get((base, arch))
+        keep = published if published and newer_development_snapshot(kind, published, version) else version
         originals = {}
-        changed = False
+        changed = keep != version
         for name, path in candidates:
-            record = records.get((name, version, arch))
+            record = records.get((name, keep, arch))
             if record is None:
                 continue
             source = published_file(record, kind, library_cache or manifest.parent)
@@ -66,6 +85,8 @@ def retain_published(kind, directory, manifest, library_cache=None):
                 changed = True
         if not changed:
             continue
+        if keep != version and base not in originals:
+            raise RuntimeError('Missing published development runtime: ' + base)
         if base not in originals:
             # A failed runtime upload can leave only the debuginfo published. Keep that
             # debuginfo and publish the rebuilt runtime: bumping is reserved for --bump,
@@ -73,7 +94,7 @@ def retain_published(kind, directory, manifest, library_cache=None):
             print(f'Publishing rebuilt {base} {version} ({arch}) beside its published debuginfo.', flush=True)
         for name, source in originals.items():
             verify(source, kind)
-            if planner['archive_identity'](source, kind) != (name, version, arch):
+            if planner['archive_identity'](source, kind) != (name, keep, arch):
                 raise RuntimeError('Published archive identity differs from its index: ' + name)
         for _, path in candidates:
             verify(path, kind)
@@ -84,8 +105,17 @@ def retain_published(kind, directory, manifest, library_cache=None):
                     old, new = (planner['archive_runtime_json'](file, kind, metadata) for file in (originals[name], path))
                     if not old or not new or any(old.get(key) != new.get(key) for key in ('version', 'source_hash', 'elf', 'file_hashes')):
                         raise RuntimeError('Same-revision library payload differs from the published library: ' + name)
-                shutil.copyfile(originals[name], path)
-                print(f'Skipped rebuilt {name} {version} ({arch}); keeping the published {base} revision.', flush=True)
+                destination = path
+                if keep != version:
+                    suffix = keep.removeprefix('0:')
+                    filename = f'{name}_{suffix}_{arch}.deb' if kind == 'deb' else f'{name}-{suffix}.{arch}.{kind}'
+                    destination = directory / filename
+                    if destination.exists():
+                        raise RuntimeError('Cannot stage published development archive: ' + str(destination))
+                shutil.copyfile(originals[name], destination)
+                if destination != path:
+                    path.unlink()
+                print(f'Skipped rebuilt {name} {version} ({arch}); keeping published {base} {keep}.', flush=True)
             elif base in originals:
                 path.unlink()
 
