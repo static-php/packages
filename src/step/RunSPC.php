@@ -114,7 +114,7 @@ class RunSPC
         }
 
         $env = getenv('GITHUB_ACTIONS') ? ['CI' => true] : [];
-        if (!empty($configuration['build-options']['pgo-train'])) {
+        if (!empty($configuration['build-options']['pgo-train']) && $configuration['extra-env']['SPP_PGO_SYMFONY'] === '1') {
             $cached = array_diff(PhpPgo::MODULES, self::list($configuration['shared-extensions'] ?? []));
             if ($cached) {
                 BuildPayload::stagePgoModules(BASE_PATH . '/buildroot', $sourceVersion, $cached, TEMP_DIR);

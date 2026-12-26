@@ -40,38 +40,30 @@ final class PhpPgo
 
         $dir = $training->dir . '/inputs';
         $version = implode('.', array_slice(explode('.', PhpTarget::getPHPVersion()), 0, 2));
-        InteractiveTerm::info('PGO 2/3 - Preparing Symfony Demo and Homebrew' .
+        $symfony = getenv('SPP_PGO_SYMFONY') === '1';
+        InteractiveTerm::info('PGO 2/3 - Preparing ' . ($symfony ? 'Symfony Demo and ' : '') . 'Homebrew' .
             ($training->env['SPC_PGO_JIT'] === '1' ? ' with tracing JIT' : ''));
-        $cache = getenv('SPP_PGO_MODULES');
-        foreach (self::MODULES as $name) {
-            $extension = $installer->getPhpExtensionPackage($name);
-            if ($extension !== null && !$extension->isSharedSkipped()) {
-                $training->loadExtensions($installer, [$name]);
-                continue;
-            }
-            if (!$cache || !is_file("$cache/$name.so")) {
-                throw new \RuntimeException("Symfony Demo PGO requires $name");
-            }
-            if (file_put_contents($training->env['PHPRC'], "extension=\"$cache/$name.so\"\n", FILE_APPEND) === false) {
-                throw new \RuntimeException("Could not enable cached $name for PGO");
-            }
+        $command = [dirname(__DIR__, 2) . '/bin/prepare-pgo', $version, $dir];
+        if ($symfony) {
+            $this->loadSymfonyModules($training, $installer);
+            $command[] = '--symfony';
         }
-
-        $command = [dirname(__DIR__, 2) . '/bin/prepare-pgo', $version, $dir, '--symfony'];
         (new Process($command, env: $training->env, timeout: null))->mustRun();
         // Asset compilation also ran the instrumented CLI.
         $training->resetProfiles();
         $training->addWorkloads(["homebrew:$dir/pgo_script.php"]);
         InteractiveTerm::info('PGO workloads include Zend and Homebrew on the CLI');
+        if ($installer->isPackageResolved('php-fpm')) {
+            // FPM and CLI link the same PHP core objects.
+            $training->addWorkloads(["script:$dir/embed.php"]);
+            InteractiveTerm::info('PGO training the PHP core for FPM with Symfony Demo via CLI');
+        }
         if (isset($training->env['SPC_PGO_FRANKENPHP'])) {
             $training->addWorkloads(['hello', "symfony:$dir/demo"]);
-        } else {
-            // Without a server, run the demo kernel in the instrumented CLI.
-            $training->addWorkloads(["script:$dir/symfony.php"]);
-            InteractiveTerm::info('PGO training CLI with Symfony Demo');
-            if ($installer->isPackageResolved('php-embed')) {
-                $training->addWorkloads(['embed']);
-            }
+        } elseif ($installer->isPackageResolved('php-embed')) {
+            // Reuse the embed executable built by SPC for the Zend benchmark.
+            $training->addWorkloads(['embed', "exec:$dir/symfony-embed"]);
+            InteractiveTerm::info('PGO training shared libphp with Symfony Demo via embed');
         }
 
         // Surface SPC's per-workload and per-mode progress only while training.
@@ -88,5 +80,23 @@ final class PhpPgo
         }
         InteractiveTerm::success('PGO training completed');
         InteractiveTerm::info('PGO 3/3 - Validating profiles and rebuilding PHP');
+    }
+
+    private function loadSymfonyModules(PgoTraining $training, PackageInstaller $installer): void
+    {
+        $cache = getenv('SPP_PGO_MODULES');
+        foreach (self::MODULES as $name) {
+            $extension = $installer->getPhpExtensionPackage($name);
+            if ($extension !== null && !$extension->isSharedSkipped()) {
+                $training->loadExtensions($installer, [$name]);
+                continue;
+            }
+            if (!$cache || !is_file("$cache/$name.so")) {
+                throw new \RuntimeException("Symfony Demo PGO requires $name");
+            }
+            if (file_put_contents($training->env['PHPRC'], "extension=\"$cache/$name.so\"\n", FILE_APPEND) === false) {
+                throw new \RuntimeException("Could not enable cached $name for PGO");
+            }
+        }
     }
 }

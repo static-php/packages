@@ -65,8 +65,8 @@ php=${SPC_PGO_PHP:-php}
 "$php" bin/console asset-map:compile
 mv var/cache ../host-cache
 
-if [[ -z ${SPC_PGO_FRANKENPHP:-} ]]; then
-    cat > ../symfony.php <<'PHP'
+# SPC's embed harness opens embed.php in the working directory.
+cat > ../embed.php <<'PHP'
 <?php
 use Symfony\Component\Dotenv\Dotenv;
 use Symfony\Component\HttpFoundation\Request;
@@ -83,5 +83,16 @@ foreach (['/en' => 'id="homepage"', '/en/blog/' => 'id="blog_index"'] as $path =
     }
     $kernel->terminate($request, $response);
 }
+echo "Symfony Demo OK\n";
 PHP
+
+if [[ -z ${SPC_PGO_FRANKENPHP:-} ]]; then
+    cat > ../symfony-embed <<'SH'
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+# The embed harness can exit zero on a PHP error. Require a completed request.
+../embed | grep -Fx 'Symfony Demo OK'
+SH
+    chmod +x ../symfony-embed
 fi

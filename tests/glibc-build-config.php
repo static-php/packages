@@ -31,6 +31,12 @@ if (isset($options['type'])) {
         || $filtered['build-options']['pgo-train'] !== ['hooks']) {
         throw new RuntimeException('SAPI-only training must not add shared extension targets');
     }
+    foreach (['cli' => '0', 'cgi' => '0', 'fpm' => '1', 'embed' => '1', 'frankenphp' => '1'] as $sapi => $expected) {
+        $single = Yaml::parse(TwigRenderer::renderCraftTemplate('8.6', 'aarch64', [$sapi]));
+        if ($single['extra-env']['SPP_PGO_SYMFONY'] !== $expected || $single['build-options']['pgo-train'] !== ['hooks']) {
+            throw new RuntimeException("Unexpected PGO workload selection for $sapi");
+        }
+    }
     $sdk = Yaml::parse(TwigRenderer::renderCraftTemplate('8.6', 'x86_64', libraries: ['zlib']))['build-options'];
     if (isset($sdk['pgo-train']) || isset($sdk['pgo-jit'])) {
         throw new RuntimeException('An SDK-only build cannot train PHP');
