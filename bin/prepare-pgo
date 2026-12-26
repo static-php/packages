@@ -1,0 +1,66 @@
+#!/bin/bash
+set -euo pipefail
+
+if [[ $# -lt 2 || $# -gt 3 || ($# == 3 && $3 != --symfony) ||
+    ! $1 =~ ^8\.([2-9]|[1-9][0-9]+)(\.[0-9]+((alpha|beta|RC)[0-9]+)?)?$ ]]; then
+    printf 'Usage: %s PHP_VERSION NEW_DIRECTORY [--symfony]\n' "$0" >&2
+    exit 1
+fi
+
+download() {
+    local file=$1 sha256=$2 url=$3
+    curl -qfsSL --retry 3 "$url" -o "$file"
+    printf '%s  %s\n' "$sha256" "$file" | sha256sum --check -
+}
+
+# Keep staged libraries and PHP modules out of the builder's host tools.
+export -n PHPRC PHP_INI_SCAN_DIR LD_LIBRARY_PATH
+export PATH="/usr/local/bin:/usr/bin:/bin:$PATH"
+umask 077
+mkdir -- "$2"
+cd -- "$2"
+download pgo_script.php 6b92318b5c4c7e04454ac0bc58c4e43844354755bac25bd23f0f4134e5eddd07 \
+    https://raw.githubusercontent.com/shivammathur/homebrew-php/496ecaba77b21c6c78bad730e1747d9546aee359/Scripts/pgo_script.php
+[[ $# == 3 ]] || exit 0
+
+case $1 in
+    8.2|8.2.*|8.3|8.3.*)
+        commit=8095ee63132d06faf494026ccd51e5c539da03d7 # Demo 2.9.0, Symfony 7.4
+        digest=b441320f4aa7bbef9aee781f423aff4b57533582b6679001b2a145699b2b612c ;;
+    *)
+        commit=83d4ac1bf80c8fe055bc36ee5b0ba3c8d655a101 # Demo 3.0.2, Symfony 8.0
+        digest=4e6e4bed187c429b58657484c6c3d5c953f0710ca429ebc5e9c8d3be054f0cea ;;
+esac
+download demo.tar.gz "$digest" "https://codeload.github.com/symfony/demo/tar.gz/$commit"
+mkdir demo
+tar -xzf demo.tar.gz -C demo --strip-components=1
+
+# Preinstall the binary SassBundle would otherwise download and execute unchecked.
+platform=linux
+[[ ! -e /etc/alpine-release ]] || platform=linux-musl
+case $(uname -m) in
+    aarch64) platform+=-arm64 ;;
+    x86_64) platform+=-x64 ;;
+    *) echo 'Unsupported Sass architecture' >&2; exit 1 ;;
+esac
+case $platform in
+    linux-arm64) digest=dd89301453b42f71ba2aecfeb08c4c4cacd4dcadded4ec9bfbb40a3b7fd254b3 ;;
+    linux-x64) digest=bfc2fad7e2eef7f1e5f64956becb8482665e777b9e74b946a6e9224a4aab52dc ;;
+    linux-musl-arm64) digest=91936643492f031e9263320f1ac9a801cc711677d275290c22a68052dab13a2b ;;
+    linux-musl-x64) digest=ac078af2c3d8208f7f264a1bfbd71c1cdb4ee7fca10f95210e586322cf1d36ae ;;
+esac
+download sass.tar.gz "$digest" "https://github.com/sass/dart-sass/releases/download/1.69.7/dart-sass-1.69.7-$platform.tar.gz"
+tar -xzf sass.tar.gz -C demo/var
+
+cd demo
+export APP_ENV=prod APP_DEBUG=0
+cp .env.local.demo .env.local
+# The builder's bootstrap PHP lacks ctype and pdo_sqlite. The application runs on the target.
+COMPOSER_ALLOW_SUPERUSER=1 composer install --prefer-dist --no-dev --no-interaction --no-progress \
+    --no-scripts --optimize-autoloader --ignore-platform-req=ext-ctype --ignore-platform-req=ext-pdo_sqlite
+export PHPRC PHP_INI_SCAN_DIR LD_LIBRARY_PATH
+php=${SPC_PGO_PHP:-php}
+"$php" bin/console assets:install public
+"$php" bin/console importmap:install
+"$php" bin/console asset-map:compile
+mv var/cache ../host-cache

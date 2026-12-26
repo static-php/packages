@@ -95,6 +95,14 @@ sapi: {{ filter_libraries ? '[]' : sapi_list|join(',') }}
 debug: false
 build-options:
     enable-zts: true
+{# PhpPgo prepares the pinned training sets once the instrumented runtime is available. #}
+{% if using_gcc and not filter_libraries %}
+    pgo-train: [hooks]
+{# SPC disables JIT on x86-64 musl ZTS before PHP 8.5. #}
+{% if type != 'apk' or arch != 'x86_64' or php_version_parts[1] >= 5 %}
+    pgo-jit: true
+{% endif %}
+{% endif %}
     with-suggests: true
     with-shared-libs: true
     with-shared-libdir: '{{ shared_libdir }}'

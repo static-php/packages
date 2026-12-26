@@ -60,7 +60,9 @@ class RunSPC
             $source->mustRun();
             $configuration['craft-options']['download'] = false;
             $configuration['download-options']['ignore-cache-sources'] = '';
-            if (!$libsOnly) {
+            if ($libsOnly) {
+                unset($configuration['build-options']['pgo-train'], $configuration['build-options']['pgo-jit']);
+            } else {
                 $coreSeed = BuildPayload::verifiedCoreSeed(BASE_PATH . '/buildroot', $packages, $sourceVersion,
                     self::list($configuration['shared-extensions'] ?? []));
                 if ($coreSeed !== null) {
@@ -68,6 +70,7 @@ class RunSPC
                         throw new RuntimeException('Cached PHP core has different built-in extensions');
                     }
                     $configuration['build-options']['maintainer-skip-build'] = true;
+                    unset($configuration['build-options']['pgo-train'], $configuration['build-options']['pgo-jit']);
                     self::validatePartialCompileSelection($packages);
                     $repair = new Process(['python3', BASE_PATH . '/.github/actions/shared-libraries/rehydrate-php-extensions.py',
                         '--root', BASE_PATH, '--version', $sourceVersion, '--packages', implode(',', $packages)]);

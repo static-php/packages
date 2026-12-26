@@ -16,6 +16,19 @@ if (isset($options['type'])) {
     define('SPP_PHP_VERSION', '8.6');
     define('SPP_TARGET', null);
     function getSharedLibrarySuffix(): string { return '-zts-86'; }
+    foreach (['x86_64', 'aarch64'] as $arch) {
+        foreach (['8.2', '8.3', '8.4', '8.5', '8.6'] as $version) {
+            $build = Yaml::parse(TwigRenderer::renderCraftTemplate($version, $arch))['build-options'];
+            $jit = SPP_TYPE !== 'apk' || $arch !== 'x86_64' || version_compare($version, '8.5', '>=');
+            if (($build['pgo-train'] ?? []) !== ['hooks'] || ($build['pgo-jit'] ?? false) !== $jit) {
+                throw new RuntimeException("Unexpected PGO training for PHP $version on $arch in " . SPP_TYPE);
+            }
+        }
+    }
+    $sdk = Yaml::parse(TwigRenderer::renderCraftTemplate('8.6', 'x86_64', libraries: ['zlib']))['build-options'];
+    if (isset($sdk['pgo-train']) || isset($sdk['pgo-jit'])) {
+        throw new RuntimeException('An SDK-only build cannot train PHP');
+    }
     $configuration = TwigRenderer::renderCraftTemplate('8.6', 'x86_64', null, '8.6.0RC4');
     echo isset($options['json']) ? json_encode(Yaml::parse($configuration), JSON_THROW_ON_ERROR) : $configuration;
     exit;
