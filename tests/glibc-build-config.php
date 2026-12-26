@@ -25,6 +25,12 @@ if (isset($options['type'])) {
             }
         }
     }
+    $sapis = ['cli', 'cgi', 'fpm', 'embed', 'frankenphp'];
+    $filtered = Yaml::parse(TwigRenderer::renderCraftTemplate('8.6', 'aarch64', $sapis));
+    if ($filtered['sapi'] !== implode(',', $sapis) || !empty($filtered['shared-extensions'])
+        || $filtered['build-options']['pgo-train'] !== ['hooks']) {
+        throw new RuntimeException('SAPI-only training must not add shared extension targets');
+    }
     $sdk = Yaml::parse(TwigRenderer::renderCraftTemplate('8.6', 'x86_64', libraries: ['zlib']))['build-options'];
     if (isset($sdk['pgo-train']) || isset($sdk['pgo-jit'])) {
         throw new RuntimeException('An SDK-only build cannot train PHP');

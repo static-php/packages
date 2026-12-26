@@ -64,3 +64,24 @@ php=${SPC_PGO_PHP:-php}
 "$php" bin/console importmap:install
 "$php" bin/console asset-map:compile
 mv var/cache ../host-cache
+
+if [[ -z ${SPC_PGO_FRANKENPHP:-} ]]; then
+    cat > ../symfony.php <<'PHP'
+<?php
+use Symfony\Component\Dotenv\Dotenv;
+use Symfony\Component\HttpFoundation\Request;
+
+chdir(__DIR__ . '/demo');
+require 'vendor/autoload.php';
+(new Dotenv())->bootEnv('.env');
+$kernel = new App\Kernel('prod', false);
+foreach (['/en' => 'id="homepage"', '/en/blog/' => 'id="blog_index"'] as $path => $marker) {
+    $request = Request::create($path);
+    $response = $kernel->handle($request);
+    if (!$response->isOk() || !str_contains($response->getContent(), $marker)) {
+        throw new RuntimeException("Symfony Demo PGO failed for $path");
+    }
+    $kernel->terminate($request, $response);
+}
+PHP
+fi

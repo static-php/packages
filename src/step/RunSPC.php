@@ -5,6 +5,7 @@ namespace staticphp\step;
 use Exception;
 use RuntimeException;
 use Symfony\Component\Process\Process;
+use staticphp\hook\PhpPgo;
 use staticphp\util\TwigRenderer;
 use staticphp\util\BuildPayload;
 use staticphp\util\ConsumerSnapshot;
@@ -113,6 +114,14 @@ class RunSPC
         }
 
         $env = getenv('GITHUB_ACTIONS') ? ['CI' => true] : [];
+        if (!empty($configuration['build-options']['pgo-train'])) {
+            $cached = array_diff(PhpPgo::MODULES, self::list($configuration['shared-extensions'] ?? []));
+            if ($cached) {
+                BuildPayload::stagePgoModules(BASE_PATH . '/buildroot', $sourceVersion, $cached, TEMP_DIR);
+                $env['SPP_PGO_MODULES'] = TEMP_DIR;
+                echo "PGO reusing cached modules for Symfony Demo: " . implode(', ', $cached) . "\n";
+            }
+        }
         $process = new Process($args, BASE_PATH, env: $env);
         $process->setTimeout(null);
         if (Process::isTtySupported()) {

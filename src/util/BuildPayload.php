@@ -558,6 +558,40 @@ final class BuildPayload
         return [$abi, $removed];
     }
 
+    private static function verifiedConsumerMetadata(string $root, array $receipt, string $sourceVersion): array
+    {
+        $metadataPath = $receipt['cached_metadata_path'] ?? '';
+        $metadataFile = $root . '/' . $metadataPath;
+        if (!self::matches($root, ['path' => $metadataPath, 'sha256' => $receipt['cached_metadata_sha256'] ?? null,
+            'mode' => is_file($metadataFile) ? fileperms($metadataFile) & 0777 : null])) {
+            throw new RuntimeException('Cached core build provenance changed');
+        }
+        $cached = json_decode((string) file_get_contents($metadataFile), true, 512, JSON_THROW_ON_ERROR);
+        if (($cached['state'] ?? null) !== 'sealed' || strcasecmp($cached['source_version'] ?? $cached['php_version'] ?? '', $sourceVersion) !== 0
+            || !str_starts_with($sourceVersion, ($receipt['php_stream'] ?? '?') . '.')) {
+            throw new RuntimeException('Cached core belongs to a different PHP source release');
+        }
+        return $cached;
+    }
+
+    // SPC removes buildroot/modules before compiling PHP. Preserve only training inputs outside the payload.
+    public static function stagePgoModules(string $root, string $sourceVersion, array $modules, string $directory): void
+    {
+        $path = $root . '/consumer-cache-seed.json';
+        $receipt = is_file($path) ? json_decode(file_get_contents($path), true, flags: JSON_THROW_ON_ERROR) : [];
+        if (($receipt['state'] ?? null) !== 'verified') {
+            throw new RuntimeException('Symfony Demo PGO requires a verified PHP cache for ' . implode(', ', $modules));
+        }
+        $cached = self::verifiedConsumerMetadata($root, $receipt, $sourceVersion);
+        foreach ($modules as $module) {
+            $relative = 'modules/' . $module . getSharedLibrarySuffix() . '.so';
+            if (!self::matches($root, ['path' => $relative] + ($cached['files'][$relative] ?? []))
+                || !copy($root . '/' . $relative, $directory . '/' . $module . '.so')) {
+                throw new RuntimeException("Missing or incompatible cached Symfony Demo PGO module: $relative");
+            }
+        }
+    }
+
     public static function verifiedCoreSeed(string $root, ?array $packages, string $sourceVersion, array $availableShared = [], array $temporaryBuildScripts = []): ?array
     {
         $path = $root . '/consumer-cache-seed.json';
@@ -575,17 +609,7 @@ final class BuildPayload
             || !preg_match('/^[a-f0-9]{64}$/D', $receipt['seed_key'] ?? '')) {
             throw new RuntimeException('Partial build requires a matching verified consumer core seed');
         }
-        $metadataPath = $receipt['cached_metadata_path'] ?? '';
-        $metadataFile = $root . '/' . $metadataPath;
-        if (!self::matches($root, ['path' => $metadataPath, 'sha256' => $receipt['cached_metadata_sha256'] ?? null,
-            'mode' => is_file($metadataFile) ? fileperms($metadataFile) & 0777 : null])) {
-            throw new RuntimeException('Cached core build provenance changed');
-        }
-        $cached = json_decode((string) file_get_contents($metadataFile), true, 512, JSON_THROW_ON_ERROR);
-        if (($cached['state'] ?? null) !== 'sealed' || strcasecmp($cached['source_version'] ?? $cached['php_version'] ?? '', $sourceVersion) !== 0
-            || !str_starts_with($sourceVersion, ($receipt['php_stream'] ?? '?') . '.')) {
-            throw new RuntimeException('Cached core belongs to a different PHP source release');
-        }
+        $cached = self::verifiedConsumerMetadata($root, $receipt, $sourceVersion);
         $shared = $cached['configuration']['shared-extensions'] ?? '';
         $shared = is_array($shared) ? $shared : array_filter(array_map('trim', explode(',', $shared)));
         if (array_diff($requested, array_merge(['frankenphp'], $shared, $availableShared)) !== []) {

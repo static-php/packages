@@ -154,6 +154,19 @@ try {
         'php_stream' => '8.6', 'rebuild_packages' => ['frankenphp'], 'changed_components' => ['frankenphp'],
         'cached_metadata_path' => 'provenance/cached-consumer/build-payload.json', 'cached_metadata_sha256' => hash_file('sha256', $metadataPath), 'core_files' => $coreFiles];
     file_put_contents($root . '/consumer-cache-seed.json', json_encode($receipt));
+    mkdir($root . '/training');
+    BuildPayload::stagePgoModules($root, '8.6.0RC4', ['curl'], $root . '/training');
+    $modulePath = $root . '/modules/curl-zts-86.so';
+    $originalModule = file_get_contents($modulePath);
+    file_put_contents($modulePath, 'changed', FILE_APPEND);
+    rejected(static fn () => BuildPayload::stagePgoModules($root, '8.6.0RC4', ['curl'], $root . '/training'), 'incompatible cached');
+    unlink($modulePath);
+    check(file_get_contents($root . '/training/curl.so') === $originalModule, 'SPC module cleanup lost PGO inputs');
+    rejected(static fn () => BuildPayload::stagePgoModules($root, '8.6.0RC4', ['curl'], $root . '/training'), 'incompatible cached');
+    rejected(static fn () => BuildPayload::stagePgoModules($root, '8.6.0RC5', ['curl'], $root . '/training'), 'different PHP source');
+    file_put_contents($modulePath, $originalModule);
+    chmod($modulePath, $payload->metadata()['files']['modules/curl-zts-86.so']['mode']);
+    removeFixture($root . '/training');
     check(BuildPayload::verifiedCoreSeed($root, ['frankenphp'], '8.6.0RC4') !== null, 'Verified partial-build core seed was refused');
     rejected(static fn () => BuildPayload::verifiedCoreSeed($root, ['imagick'], '8.6.0RC4'), 'matching verified');
     rejected(static fn () => BuildPayload::verifiedCoreSeed($root, ['frankenphp'], '8.6.0RC5'), 'different PHP source');
